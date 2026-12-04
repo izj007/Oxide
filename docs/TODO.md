@@ -221,7 +221,8 @@
 | 目录约定 | `crates/*` 统一以 `oxide-` 为包名前缀，二进制名 `oxide`；示例插件 id 为 `com.oxide.*` |
 | 不入库 | `target/`、`oxide.toml`、`session.json`、`recent.json`、`plugins/plugins-state.json`、`.workbuddy/`（见 `.gitignore`） |
 | 换行 | `.gitattributes` 统一 LF；`.bat` / `.cmd` / `.ps1` 保持 CRLF（cmd.exe 对 LF 的批处理会解析错位） |
-| CI | `.github/workflows/ci.yml`：ubuntu 跑 `cargo fmt --check`；windows 跑 `cargo test --workspace --all-targets` + clippy + release 构建，并把 `oxide.exe` 作为 artifact 上传 |
+| CI | `.github/workflows/ci.yml`：ubuntu 跑 `cargo fmt --check`；windows 跑 `cargo test --workspace --all-targets` + clippy + release 构建，并把 `oxide.exe` 作为 artifact 上传。首次全量跑到绿用时 20m53s（冷缓存），artifact `oxide-windows-x64` 约 11 MB |
+| Clippy | 当前 34 条告警，只作信息展示、不阻断（`-D warnings` 打开前要先清一遍） |
 | 发版 | `.github/workflows/release.yml`：push `v*` tag 时构建绿色版 zip（exe + LICENSE + README + 示例插件）并发布 GitHub Release |
 
 打一个版本：
