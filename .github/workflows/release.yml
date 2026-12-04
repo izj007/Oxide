@@ -81,8 +81,29 @@ jobs:
           chmod +x dist/Oxide/oxide
           tar -C dist -czf "dist/${{ matrix.asset }}" Oxide
 
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
+      # 三端各自只上传工件，真正的 Release 由下面的 release job 统一创建：
+      # 三个 job 同时调 gh-release 会抢着建同一个 Release（先建的赢，其余的 404）。
+      - uses: actions/upload-artifact@v4
         with:
-          files: dist/${{ matrix.asset }}
+          name: pkg-${{ matrix.name }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    name: publish release
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List assets
+        run: ls -lh dist
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
           generate_release_notes: true
+          fail_on_unmatched_files: true
