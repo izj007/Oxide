@@ -1,6 +1,7 @@
 # Oxide · 模块完成度与待办清单
 
-> 更新时间：2026-12-04 22:10
+> 更新时间：2026-12-04 22:20
+> 仓库：<https://github.com/izj007/Oxide>（MIT）
 > 构建：`cargo build --release -p oxide-desktop`
 > 产物：`target/release/oxide.exe`（CI 会把同一个文件作为 artifact 上传）
 > 配置：仓库根 `oxide.toml` 优先，否则 `%APPDATA%\Oxide\oxide.toml`（首次启动自动从旧的 `LightEditor\light-editor.toml` 迁移）
@@ -209,3 +210,23 @@
 3. **R14 十六进制模板进阶** —— 循环/嵌套/动态长度，让模板能真正解析 PE、ZIP 这类结构。
 4. **R9 插件在线市场** —— 需要索引与签名校验，最后再做。
 5. **R11 GUI 自动化测试** —— 需要给 gpui 加可测入口，投入产出比最低。
+
+---
+
+## 七、仓库与发布
+
+| 项 | 说明 |
+|---|---|
+| 开源协议 | MIT（`LICENSE`），`Cargo.toml` 的 `license` 同步为 MIT |
+| 目录约定 | `crates/*` 统一以 `oxide-` 为包名前缀，二进制名 `oxide`；示例插件 id 为 `com.oxide.*` |
+| 不入库 | `target/`、`oxide.toml`、`session.json`、`recent.json`、`plugins/plugins-state.json`、`.workbuddy/`（见 `.gitignore`） |
+| 换行 | `.gitattributes` 统一 LF；`.bat` / `.cmd` / `.ps1` 保持 CRLF（cmd.exe 对 LF 的批处理会解析错位） |
+| CI | `.github/workflows/ci.yml`：ubuntu 跑 `cargo fmt --check`；windows 跑 `cargo test --workspace --all-targets` + clippy + release 构建，并把 `oxide.exe` 作为 artifact 上传 |
+| 发版 | `.github/workflows/release.yml`：push `v*` tag 时构建绿色版 zip（exe + LICENSE + README + 示例插件）并发布 GitHub Release |
+
+打一个版本：
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```

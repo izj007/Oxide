@@ -678,50 +678,52 @@ pub fn render_title_bar(
                         .items_center()
                         .gap(px(2.))
                         .children(menus.iter().map(|&(kind, label)| {
-                        let is_open = app.open_title_menu == Some(kind);
-                        let trigger = div()
-                            .id(SharedString::from(format!("menu-btn-{label}")))
-                            .cursor_pointer()
-                            .px_2()
-                            .py_1()
-                            .rounded(px(4.))
-                            .text_size(px(12.))
-                            .when(is_open, |el| {
-                                el.bg(color(p.bg_hover)).text_color(color(p.text_primary))
-                            })
-                            .when(!is_open, |el| el.text_color(color(p.text_secondary)))
-                            .hover(|s| s.bg(color(p.bg_hover)).text_color(color(p.text_primary)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.open_title_menu = if this.open_title_menu == Some(kind) {
-                                    None
-                                } else {
-                                    Some(kind)
-                                };
-                                cx.notify();
-                            }))
-                            .child(label);
+                            let is_open = app.open_title_menu == Some(kind);
+                            let trigger = div()
+                                .id(SharedString::from(format!("menu-btn-{label}")))
+                                .cursor_pointer()
+                                .px_2()
+                                .py_1()
+                                .rounded(px(4.))
+                                .text_size(px(12.))
+                                .when(is_open, |el| {
+                                    el.bg(color(p.bg_hover)).text_color(color(p.text_primary))
+                                })
+                                .when(!is_open, |el| el.text_color(color(p.text_secondary)))
+                                .hover(|s| {
+                                    s.bg(color(p.bg_hover)).text_color(color(p.text_primary))
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.open_title_menu = if this.open_title_menu == Some(kind) {
+                                        None
+                                    } else {
+                                        Some(kind)
+                                    };
+                                    cx.notify();
+                                }))
+                                .child(label);
 
-                        // GPUI 没有 z-index：下拉菜单必须走延迟绘制（Popup），才能浮在编辑器之上。
-                        Popup::new(
-                            SharedString::from(format!("menu-dropdown-{label}")),
-                            trigger,
-                        )
-                        .offset(px(4.))
-                        .when(is_open, |popup| {
-                            popup.content(
-                                div()
-                                    .w(px(264.))
-                                    .py_1()
-                                    .rounded(px(6.))
-                                    .border_1()
-                                    .border_color(color(p.border_strong))
-                                    .bg(color(p.bg_surface))
-                                    .shadow_lg()
-                                    .children(dropdown_items.iter().enumerate().map(
-                                        |(idx, item)| {
-                                            let cmd_id = item.id;
-                                            let enc_action = item.encoding;
-                                            div()
+                            // GPUI 没有 z-index：下拉菜单必须走延迟绘制（Popup），才能浮在编辑器之上。
+                            Popup::new(
+                                SharedString::from(format!("menu-dropdown-{label}")),
+                                trigger,
+                            )
+                            .offset(px(4.))
+                            .when(is_open, |popup| {
+                                popup.content(
+                                    div()
+                                        .w(px(264.))
+                                        .py_1()
+                                        .rounded(px(6.))
+                                        .border_1()
+                                        .border_color(color(p.border_strong))
+                                        .bg(color(p.bg_surface))
+                                        .shadow_lg()
+                                        .children(dropdown_items.iter().enumerate().map(
+                                            |(idx, item)| {
+                                                let cmd_id = item.id;
+                                                let enc_action = item.encoding;
+                                                div()
                                                 .flex()
                                                 .flex_col()
                                                 .when(item.divider, |d| {
@@ -815,11 +817,11 @@ pub fn render_title_bar(
                                                             )
                                                         }),
                                                 )
-                                        },
-                                    )),
-                            )
-                        })
-                    })),
+                                            },
+                                        )),
+                                )
+                            })
+                        })),
                 ),
         )
         // 可拖拽的弹性空白（左）
