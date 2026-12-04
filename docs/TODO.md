@@ -179,6 +179,7 @@
 | 插件每条命令重跑脚本 | 一次调用一个 Runtime（隔离换来的） | 插件里"上次运行的全局状态"不会保留；几千字节脚本是微秒级开销 |
 | 插件 32 MB / 2 秒 | 沙箱上限写死 | 处理超大文本的插件会超时或 OOM，需要拆批 |
 | JS 插件沙箱无网络/文件 | 只暴露 `light.*` | 需要联网/读盘的插件改用 `rust-ipc` 外部进程（宿主不代为授权，权限由插件自己的进程决定） |
+| 终端只有 Windows 后端 | ConPTY 是 Windows 专有；非 Windows 平台 `crates/terminal` 编译为占位实现（`Pty::spawn` 返回 Unsupported） | macOS / Linux 构建能跑，但终端面板打不开 shell，其余功能正常 |
 | 终端选区不自动滚屏 | 拖到面板外收不到 move 事件 | 选超一屏内容要先 Shift+PgUp 滚到起点附近 |
 | 终端 ANSI 调色板固定 | 内置 16 色表 | 主题切换只改底色，不改配色方案 |
 | 终端中文依赖输入法 | 键盘事件只能送可直接键入的字符 | 输入法处理器没注册时中文上不去 |
@@ -221,9 +222,9 @@
 | 目录约定 | `crates/*` 统一以 `oxide-` 为包名前缀，二进制名 `oxide`；示例插件 id 为 `com.oxide.*` |
 | 不入库 | `target/`、`oxide.toml`、`session.json`、`recent.json`、`plugins/plugins-state.json`、`.workbuddy/`（见 `.gitignore`） |
 | 换行 | `.gitattributes` 统一 LF；`.bat` / `.cmd` / `.ps1` 保持 CRLF（cmd.exe 对 LF 的批处理会解析错位） |
-| CI | `.github/workflows/ci.yml`：ubuntu 跑 `cargo fmt --check`；windows 跑 `cargo test --workspace --all-targets` + clippy + release 构建，并把 `oxide.exe` 作为 artifact 上传。首次全量跑到绿用时 20m53s（冷缓存），artifact `oxide-windows-x64` 约 11 MB |
+| CI | `.github/workflows/ci.yml`：ubuntu 跑 `cargo fmt --check`；`build` 三端矩阵（windows-latest / macos-latest / ubuntu-latest）各跑 `cargo test --workspace --all-targets` + clippy（不阻断）+ release 构建，产物按平台作 artifact（`oxide-windows-x64` / `oxide-macos-arm64` / `oxide-linux-x64`）。Linux 需要 apt 装 xkbcommon / wayland / fontconfig / vulkan 开发包 |
 | Clippy | 当前 34 条告警，只作信息展示、不阻断（`-D warnings` 打开前要先清一遍） |
-| 发版 | `.github/workflows/release.yml`：push `v*` tag 时构建绿色版 zip（exe + LICENSE + README + 示例插件）并发布 GitHub Release |
+| 发版 | `.github/workflows/release.yml`：push `v*` tag 时三端并行构建，各自打绿色包（Windows `.zip`、macOS / Linux `.tar.gz`，含可执行文件 + LICENSE + README + 示例插件）并作为同一份 Release 的资产上传 |
 
 打一个版本：
 

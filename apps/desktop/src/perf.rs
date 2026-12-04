@@ -93,14 +93,20 @@ mod tests {
 
     #[test]
     fn allocator_tracks_heap() {
+        // 直接调分配器，而不是 `vec![0u8; n]`：大块零初始化在 std 里可能走
+        // `alloc_zeroed` 的快路径（各平台实现不同，macOS 上就绕过了计数），
+        // 那样测的是 std 而非我们自己的 alloc/dealloc。
+        let layout = Layout::from_size_align(8 * 1024 * 1024, 16).expect("合法的 layout");
         let before = heap_bytes();
-        let big = vec![0u8; 4 * 1024 * 1024];
+        let ptr = unsafe { CountingAllocator.alloc(layout) };
+        assert!(!ptr.is_null(), "分配失败");
         let during = heap_bytes();
         assert!(
-            during >= before + 4 * 1024 * 1024 - 1024,
-            "分配 4MB 后统计应当增长：{before} -> {during}"
+            during >= before + layout.size(),
+            "分配后统计应至少增长 {}：{before} -> {during}",
+            layout.size()
         );
-        drop(big);
+        unsafe { CountingAllocator.dealloc(ptr, layout) };
         let after = heap_bytes();
         assert!(after < during, "释放后统计应当回落：{during} -> {after}");
     }

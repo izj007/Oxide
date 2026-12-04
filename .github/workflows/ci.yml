@@ -92,8 +92,9 @@ jobs:
         shell: bash
         run: |
           cargo clippy --workspace --all-targets 2>&1 | tee clippy.log || true
+          # grep 没命中会返回 1，加上 `|| true` 免得把这一步判成失败
           grep -E "^error(\[|:)|error: could not compile" clippy.log \
-            | head -20 | while IFS= read -r line; do echo "::warning::$line"; done
+            | head -20 | while IFS= read -r line; do echo "::warning::$line"; done || true
 
       - name: Build release
         shell: bash

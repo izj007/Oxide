@@ -20,7 +20,8 @@ Oxide 不是又一个基于 Electron 的编辑器。整个界面由 GPUI（Zed �
 但保留了现代编辑器该有的东西：多光标、LSP 补全、tree-sitter 高亮、真终端、插件系统。
 
 设计取舍很明确：**优先 Windows 原生体验**（ConPTY 终端、资源管理器右键菜单、中文输入法），
-不做"跨平台妥协后的半成品"。macOS / Linux 理论上可编译（GPUI 支持），但尚未验证。
+不做"跨平台妥协后的半成品"。macOS / Linux 现在也能编译并出包（CI 三端构建），
+但**终端与非 Windows 平台的部分系统集成还是占位实现**，日常用请优先选择 Windows 版本。
 
 ### 功能
 
@@ -67,6 +68,7 @@ Oxide 不是又一个基于 Electron 的编辑器。整个界面由 GPUI（Zed �
 
 - 真实 ConPTY，不是模拟：常驻 shell + `vte` 解析 + 自建屏幕网格（颜色、粗斜体、光标、回滚、alt screen）
 - vim / top / ssh 都能正常跑；鼠标框选复制、`Ctrl+V` 粘贴、`Shift+PgUp/PgDn` 翻历史
+- ⚠️ 终端后端目前**只有 Windows**（ConPTY）；macOS / Linux 的构建里终端是占位实现，其余功能正常
 
 **Git**
 
@@ -104,6 +106,9 @@ cargo build --release -p oxide-desktop
 ```
 
 首次启动会在配置目录生成 `oxide.toml`、示例插件 `plugins/hello-text` 与插件说明 `plugins/README.md`。
+
+不想自己编译的话，直接到 [Releases](https://github.com/izj007/Oxide/releases) 下对应平台的绿色包
+（Windows / macOS arm64 / Linux x64，解压即用）。
 
 ```bash
 cargo test --workspace          # 131 个单测
@@ -201,6 +206,7 @@ Oxide/
 
 已经能日常用，但还不是 1.0。按优先级：
 
+- [ ] macOS / Linux 的 PTY 后端（现在非 Windows 平台终端是占位实现）
 - [ ] LSP 悬停 / 重命名 / 引用（补全与跳转已通）
 - [ ] 绿色版打包（exe + assets + 示例插件打成 zip，解压即用）
 - [ ] 十六进制模板进阶：数组循环、嵌套结构、按长度字段动态取值（目标是能解析 PE / ZIP）
@@ -238,8 +244,9 @@ while still shipping what a modern editor needs: multi-cursor, LSP completion, t
 highlighting, a real terminal, and a plugin system.
 
 The bias is deliberate: **first-class Windows** (ConPTY terminal, Explorer context menu, IME),
-rather than a compromise that is mediocre everywhere. macOS/Linux should build (GPUI supports them)
-but are untested.
+rather than a compromise that is mediocre everywhere. macOS and Linux now build and ship too
+(the CI matrix produces artifacts for all three), but **the terminal and some OS integrations are
+still stubs off Windows** — prefer the Windows build for daily use.
 
 ### Features
 
@@ -289,6 +296,7 @@ but are untested.
 
 - Real ConPTY (not a fake): persistent shell, `vte` parser, custom screen grid with colors,
   bold/italic, cursor, scrollback and alt screen. `vim`, `top` and `ssh` all work.
+- ⚠️ The PTY backend is **Windows-only** for now; macOS/Linux builds carry a stub terminal.
 
 **Git**
 
@@ -344,6 +352,7 @@ category in the palette. Non-JS plugins use `runtime: "rust-ipc"` — see `plugi
 
 ### Roadmap
 
+- [ ] PTY backend for macOS / Linux (terminal is a stub off Windows today)
 - [ ] LSP hover / rename / references
 - [ ] Portable zip distribution
 - [ ] Struct-template loops, nesting and length-driven fields (PE / ZIP parsing)
