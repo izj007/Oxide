@@ -1,6 +1,6 @@
 # Oxide · 模块完成度与待办清单
 
-> 更新时间：2026-12-04 22:20
+> 更新时间：2026-12-05 00:30
 > 仓库：<https://github.com/izj007/Oxide>（MIT）
 > 构建：`cargo build --release -p oxide-desktop`
 > 产物：`target/release/oxide.exe`（CI 会把同一个文件作为 artifact 上传）
@@ -232,3 +232,30 @@
 git tag v0.1.0
 git push origin v0.1.0
 ```
+
+---
+
+## 八、三端构建与发布（2026-12-05）
+
+| 工作流 | 触发 | 内容 |
+|---|---|---|
+| `ci.yml` | push main / PR / 手动 | `rustfmt`（ubuntu）+ 构建矩阵 windows / linux：`cargo test --workspace --all-targets` → clippy（不阻断）→ release 构建 → 上传 artifact |
+| `ci-macos.yml` | 手动 | macOS arm64：同样的测试 + 构建（托管跑者排队不可控，故不放进 push 流程） |
+| `release.yml` | push `v*` tag | Windows / Linux 并行构建，各自打绿色包，再由 `release` job 统一创建 Release |
+| `release-macos.yml` | push `v*` tag / 手动 | macOS arm64 单独构建，把 tar.gz 补进同一个 tag 的 Release |
+
+**发布结果**：`v0.1.0` 已发布 —— `Oxide-windows-x64.zip`（11 MB）、`Oxide-linux-x64.tar.gz`（17.3 MB）。
+macOS 包由独立工作流补入（本条流水线在跑者可用时执行）。
+
+踩过的坑：
+
+1. **`job.if` 里不能用 `matrix`** —— GitHub 直接报 `Unrecognized named-value: 'matrix'`，整份工作流失效。
+   要按平台区分只能拆工作流，或在每个 step 上写 `if`。
+2. **macOS 托管跑者是瓶颈**：arm64 连续两次 `The job was not acquired by Runner of type hosted`，
+   Intel（`macos-13`）排队 40+ 分钟仍无机器。把 macOS 放进 `needs` 链会让整个 Release 一起等，
+   所以拆成独立工作流。
+3. **`cargo test` 里的全局计数器断言不可靠**：计数分配器被并行测试线程同时加减，
+   "分配 N 字节后堆必须涨 N"在 CI 上会随机失败。改成"本地 `HeapCounter` 实例验算法 + `ALLOC_COUNT`（单调）
+   验接线"两个确定性断言。
+4. **构建缓存会把磁盘吃满**：`target/` 涨到 13 GB、CI 用的 `target/debug/build` 8 GB。
+   本机曾因磁盘 0 可用导致 `cargo test` 报 `os error 112`；清理时注意被移到回收站的那部分也要清。
