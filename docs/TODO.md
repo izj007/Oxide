@@ -222,7 +222,7 @@
 | 目录约定 | `crates/*` 统一以 `oxide-` 为包名前缀，二进制名 `oxide`；示例插件 id 为 `com.oxide.*` |
 | 不入库 | `target/`、`oxide.toml`、`session.json`、`recent.json`、`plugins/plugins-state.json`、`.workbuddy/`（见 `.gitignore`） |
 | 换行 | `.gitattributes` 统一 LF；`.bat` / `.cmd` / `.ps1` 保持 CRLF（cmd.exe 对 LF 的批处理会解析错位） |
-| CI | `.github/workflows/ci.yml`：ubuntu 跑 `cargo fmt --check`；`build` 矩阵 windows-latest + ubuntu-latest（macOS 托管跑者长期排不上队，改为手动 `workflow_dispatch` 触发）各跑 `cargo test --workspace --all-targets` + clippy（不阻断）+ release 构建，产物按平台作 artifact（`oxide-windows-x64` / `oxide-macos-x64` / `oxide-linux-x64`）。Linux 需要 apt 装 xkbcommon / wayland / fontconfig / vulkan 开发包 |
+| CI | `.github/workflows/ci.yml`：ubuntu 跑 `cargo fmt --check`；`build` 矩阵 windows-latest + ubuntu-latest；macOS 单独 `ci-macos.yml`，手动触发（托管跑者排队时间不可控）各跑 `cargo test --workspace --all-targets` + clippy（不阻断）+ release 构建，产物按平台作 artifact（`oxide-windows-x64` / `oxide-macos-x64` / `oxide-linux-x64`）。Linux 需要 apt 装 xkbcommon / wayland / fontconfig / vulkan 开发包 |
 | Clippy | 当前 34 条告警，只作信息展示、不阻断（`-D warnings` 打开前要先清一遍） |
 | 发版 | `release.yml`：tag 时 Windows / Linux 并行构建并发布（`.zip` / `.tar.gz`）；`release-macos.yml` 单独构建 macOS arm64 并把包补进同一个 Release。拆开是因为 macOS 跑者排队会把整条 needs 链拖住 |
 

@@ -1,0 +1,38 @@
+name: CI (macOS)
+
+# GitHub 的 macOS 托管跑者排队时间不可控（几十分钟到几小时，甚至直接拿不到机器），
+# 放进主 CI 会让整条流水线长期停在"进行中"。所以单独一条，手动触发。
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  macos:
+    name: macOS arm64
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos-arm64
+
+      - name: Test
+        run: cargo test --workspace --all-targets
+
+      - name: Build release
+        run: cargo build --release -p oxide-desktop
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oxide-macos-arm64
+          path: target/release/oxide
+          if-no-files-found: error
+          retention-days: 14

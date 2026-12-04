@@ -29,9 +29,8 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    # macOS 托管跑者长期排不上队；push 时跳过它（避免整条 CI 一直"进行中"），
-    # 需要验证 macOS 就手动触发一次 workflow_dispatch。
-    if: github.event_name == 'workflow_dispatch' || matrix.os != 'macos-latest'
+    # 注意：job 级 if 里拿不到 matrix（只能是 step 级），所以 macOS 不放在这个矩阵里，
+    # 单独放到 ci-macos.yml（手动触发）。macOS 托管跑者的排队时间不可控。
     strategy:
       # 一端挂了也要看到另外两端的结果，否则要来回改三轮
       fail-fast: false
@@ -41,17 +40,10 @@ jobs:
             name: windows x64
             artifact: oxide-windows-x64
             binary: target/release/oxide.exe
-          - os: macos-latest
-            name: macOS arm64 (manual)
-            artifact: oxide-macos-arm64
-            optional: true
-            binary: target/release/oxide
           - os: ubuntu-latest
             name: linux x64
             artifact: oxide-linux-x64
             binary: target/release/oxide
-    # 只有标记了 optional 的矩阵项允许失败
-    continue-on-error: ${{ matrix.optional || false }}
     steps:
       - uses: actions/checkout@v4
 
