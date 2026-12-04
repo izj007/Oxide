@@ -1,0 +1,3 @@
+[build]
+# Use parallel jobs matching available CPU cores
+pipelining = true

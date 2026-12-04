@@ -1,0 +1,10 @@
+[package]
+name = "oxide-fs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+encoding_rs.workspace = true
+oxide-core.workspace = true
+thiserror.workspace = true

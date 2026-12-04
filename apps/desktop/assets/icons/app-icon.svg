@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Light Editor">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5B8CFF" />
+      <stop offset="0.55" stop-color="#3A5CE8" />
+      <stop offset="1" stop-color="#2436C4" />
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9BEBFF" />
+      <stop offset="1" stop-color="#5FD4FF" />
+    </linearGradient>
+    <linearGradient id="sheet" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" />
+      <stop offset="1" stop-color="#EAF0FF" />
+    </linearGradient>
+  </defs>
+
+  <!-- 圆角底板 -->
+  <rect width="256" height="256" rx="58" fill="url(#tile)" />
+  <!-- 顶部高光 -->
+  <path d="M0 58C0 26 26 0 58 0h140c32 0 58 26 58 58v6C210 40 150 30 84 42 54 47 24 56 0 68z" fill="#FFFFFF" opacity="0.14" />
+
+  <!-- 文稿 -->
+  <path d="M78 40h64l34 34v142a10 10 0 0 1-10 10H78a10 10 0 0 1-10-10V50a10 10 0 0 1 10-10z" fill="url(#sheet)" />
+  <!-- 折角 -->
+  <path d="M142 40l34 34h-34z" fill="#B9CDFF" />
+
+  <!-- 正文行 -->
+  <rect x="90" y="112" width="62" height="11" rx="5.5" fill="#2B44D8" opacity="0.30" />
+  <rect x="90" y="136" width="86" height="11" rx="5.5" fill="#2B44D8" opacity="0.20" />
+  <rect x="90" y="160" width="48" height="11" rx="5.5" fill="#2B44D8" opacity="0.20" />
+
+  <!-- 光标 + 光束：Light Editor 的"光" -->
+  <rect x="90" y="88" width="92" height="8" rx="4" fill="url(#beam)" />
+  <path d="M90 184v40" stroke="#2B44D8" stroke-width="9" stroke-linecap="round" />
+  <path d="M104 224h78" stroke="url(#beam)" stroke-width="8" stroke-linecap="round" />
+</svg>

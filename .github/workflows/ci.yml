@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# 同一分支只留最新一次，push 频繁时自动取消旧任务
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  fmt:
+    name: rustfmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  windows:
+    name: build & test (windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      # target/ 有 10+ GB 的编译产物，缓存是这条流水线能不能跑得快的关键
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-x64
+
+      - name: Test
+        run: cargo test --workspace --all-targets
+
+      # 信息性检查：不阻断构建，但 PR 里能看到有多少 lint
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets
+
+      - name: Build release
+        run: cargo build --release -p oxide-desktop
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oxide-windows-x64
+          path: target/release/oxide.exe
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,11 @@
+pub mod activity_bar;
+pub mod ai_panel;
+pub mod bottom_panel;
+pub mod editor_area;
+pub mod hex_view;
+pub mod markdown_preview;
+pub mod modals;
+pub mod settings_view;
+pub mod sidebar;
+pub mod status_bar;
+pub mod title_bar;

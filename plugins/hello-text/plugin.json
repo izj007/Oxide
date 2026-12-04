@@ -1,0 +1,10 @@
+{
+  "id": "com.oxide.hello-text",
+  "name": "文本工具（示例）",
+  "version": "1.0.0",
+  "publisher": "Oxide",
+  "description": "统计选中文本、转大写、按行排序、格式化 JSON——演示 QuickJS 插件能做什么",
+  "runtime": "javascript",
+  "main": "index.js",
+  "capabilities": ["selection.read", "document.read", "selection.write", "notify"]
+}

@@ -1,0 +1,12 @@
+# 统一换行：仓库里一律 LF，Windows 脚本保持 CRLF（cmd.exe 对 LF 的 .bat 会解析错位）
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# 二进制资源（不做换行转换、不参与 diff）
+*.ico binary
+*.png binary
+*.exe binary
+*.dll binary
+*.lib binary

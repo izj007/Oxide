@@ -1,0 +1,14 @@
+[package]
+name = "oxide-syntax"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+oxide-core.workspace = true
+# tree-sitter 只接 Rust / TS / JSON；语法包通过 tree-sitter-language 做 ABI 桥接，
+# 所以各包版本可以不同，但必须共享同一个 tree-sitter 运行时。
+tree-sitter = "0.25"
+tree-sitter-rust = "0.24"
+tree-sitter-json = "0.24"
+tree-sitter-typescript = "0.23"

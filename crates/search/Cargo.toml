@@ -1,0 +1,11 @@
+[package]
+name = "oxide-search"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ignore.workspace = true
+oxide-core.workspace = true
+regex.workspace = true
+serde.workspace = true

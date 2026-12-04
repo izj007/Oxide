@@ -1,0 +1,37 @@
+#pragma code_page(65001)
+
+#include <windows.h>
+
+// dx 已经用英文（0x0409）写了一个 ID 1 的 ICON，这里用中文语系避免
+// "资源重复(ICON:1)" 的链接错误；中文系统下 Shell 会选中这一份。
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+
+// 应用图标（ID 1 → Shell 优先使用它作为 exe 图标）
+1 ICON "assets/app-icon.ico"
+
+1 VERSIONINFO
+FILEVERSION 0, 1, 0, 0
+PRODUCTVERSION 0, 1, 0, 0
+FILEFLAGSMASK 0x3f
+FILEFLAGS 0x0
+FILEOS 0x40004
+FILESUBTYPE 0x0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404b0"
+        BEGIN
+            VALUE "CompanyName", "Oxide"
+            VALUE "FileDescription", "Oxide"
+            VALUE "FileVersion", "0.1.0"
+            VALUE "InternalName", "oxide"
+            VALUE "OriginalFilename", "oxide.exe"
+            VALUE "ProductName", "Oxide"
+            VALUE "ProductVersion", "0.1.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x804, 1200
+    END
+END

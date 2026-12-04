@@ -1,0 +1,49 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/theme",
+  "crates/editor-core",
+  "crates/filesystem",
+  "crates/search",
+  "crates/syntax",
+  "crates/markdown",
+  "crates/terminal",
+  "crates/ai-mcp",
+  "crates/plugins",
+  "crates/lsp",
+  "apps/desktop",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Oxide Contributors"]
+repository = "https://github.com/izj007/Oxide"
+
+[workspace.dependencies]
+thiserror = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+memchr = "2.7"
+memmap2 = "0.9"
+regex = "1.11"
+encoding_rs = "0.8"
+ignore = "0.4"
+rust-embed = "8.5"
+gpui-kit = "0.12.0"
+oxide-theme = { path = "crates/theme" }
+oxide-core = { path = "crates/editor-core" }
+oxide-fs = { path = "crates/filesystem" }
+oxide-search = { path = "crates/search" }
+oxide-syntax = { path = "crates/syntax" }
+oxide-markdown = { path = "crates/markdown" }
+oxide-terminal = { path = "crates/terminal" }
+oxide-ai-mcp = { path = "crates/ai-mcp" }
+oxide-plugin = { path = "crates/plugins" }
+oxide-lsp = { path = "crates/lsp" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

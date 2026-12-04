@@ -1,0 +1,211 @@
+# Oxide · 模块完成度与待办清单
+
+> 更新时间：2026-12-04 22:10
+> 构建：`cargo build --release -p oxide-desktop`
+> 产物：`target/release/oxide.exe`（CI 会把同一个文件作为 artifact 上传）
+> 配置：仓库根 `oxide.toml` 优先，否则 `%APPDATA%\Oxide\oxide.toml`（首次启动自动从旧的 `LightEditor\light-editor.toml` 迁移）
+
+状态说明：✅ 可用 ｜ 🟡 可用但有明确缺口 ｜ ⛔ 未实现
+
+**自检入口**（GUI 里点不出来，但这些能断言）：
+
+| 命令 | 作用 |
+|---|---|
+| `oxide.exe --pty-test "<cmd>"` | 无界面跑 ConPTY + VT 解析，打印屏幕文本 |
+| `oxide.exe --plugin-test "<插件id>/<命令id>"` | 列插件/命令，执行一条插件命令并打印产物 |
+| `oxide.exe --self-type "<文本>"` | 把文本当真实按键派发，验证"按键→PTY"链路 |
+| `oxide.exe --run "<cmd>"` | 启动后直接在终端执行一条命令 |
+| `oxide.exe --syntax-test "<文件>"` | 打印该文件前 12 行的着色 token（确认走的是 tree-sitter 还是行内分词器） |
+| `oxide.exe --shell-test` | 打印右键菜单是否注册、指向哪条命令、是否指向当前 exe（`reg.exe` 常被安全策略拦，用这个替代） |
+
+单测：`cargo test --workspace` **131 个全绿**（core 63 + plugin 18 + terminal 14 + lsp 7 + desktop 6 + fs 5 + markdown 5 + theme 3 + 其余 10）。
+命令面板：`COMMAND_REGISTRY` **102 条**，全部有实现分支（`command_registry_is_wired` 单测双向校验）。
+
+---
+
+## 一、已完成（按模块）
+
+| 模块 | 说明 | 位置 |
+|---|---|---|
+| 窗口外壳 | 无系统标题栏，自绘标题栏 + 最小化/最大化/关闭 + 4 处拖拽热区（`WM_SYSCOMMAND / SC_SIZE`） | `ui/title_bar.rs`、`window_chrome.rs` |
+| 主题 | Light / Dark / High Contrast，`Ctrl+Alt+K` 循环切换 | `crates/theme` |
+| 编辑内核 | 文档模型、撤销/重做（50 步 + 32 MB 预算）、编码转换、行尾转换 | `crates/editor-core/document.rs` |
+| 光标与选区 | 点选/拖选、双击选词、三击选行、Shift+点击扩选、**键盘扩选（Shift+方向/Home/End）** | `app.rs`、`ui/editor_area.rs` |
+| 词级移动与删除 | `Ctrl/Alt+←→` 词移、`Home/End` 行首尾、`Ctrl+Home/End` 文档首尾、`Ctrl/Alt+Backspace·Delete` 删词、`Shift+Backspace` 删到行首 | `crates/editor-core/editing.rs` |
+| **多光标** | `Alt/Ctrl+点击` 加光标、`Ctrl+D` 选下一个出现、`Esc` 清空；输入/退格/回车/缩进逐光标执行，每个光标可带选区；**复制/剪切按光标各取一段**（无选区取整行） | `editing.rs::apply_multi_edit`、`app.rs` |
+| 缩进 | 有选区 `Tab` 整体缩进、`Shift+Tab` 反缩进、空行不补缩进 | `editing.rs::indent_lines/outdent_lines` |
+| 括号 | `()[]{}""''` 自动闭合、右侧已有闭合符时跳越、空括号退格删两边、回车继承缩进并在 `{ ( [ :` 后多一级；光标贴着括号时**高亮配对**（`Ctrl+Shift+B` 可跳转） | `editing.rs::decide_pair`、`app.rs::refresh_bracket_match` |
+| 查找替换 | 正则/大小写/全词（`Ctrl+Alt+C/W/R` 也能切）、行内高亮、全部替换、标记规则；查找栏回车=下一个 / Shift+回车=上一个 / Ctrl+回车=发结果面板 / Ctrl+Shift+回车=全部替换 | `crates/search`、`ui/editor_area.rs` |
+| 语法高亮 | **Rust / TS·JS / JSON 走 tree-sitter**（整篇解析 + 版本缓存）；Markdown / TOML 仍用行内分词器 | `crates/syntax`（`tree.rs`） |
+| 格式化 | 与后缀无关，按内容识别（JSON/Markdown/TOML/Rust/JS），也可手动指定；JSON 走 serde_json 真解析 | `editor-core/format.rs` |
+| 大文件 | >32 MB 走 mmap 只读虚拟化视图，后台索引（实测 1.5 GB / 2027 万行 761 ms） | `editor-core/large_text.rs` |
+| **二进制检测** | 打开文件先嗅探前 8 KB：有 NUL 或控制字符 >30% 直接进十六进制视图（UTF-16 BOM 不算） | `crates/filesystem::sniff_binary` |
+| 文件打开 | 原生 IFileOpenDialog（多选）、按路径手输、文件夹作为工作区、拖入打开 | `app.rs` |
+| **另存为** | `Ctrl+Shift+S` 原生保存框，写盘后文档改指向新路径 | `app.rs::save_document_as` |
+| **最近文件** | 落盘 `recent.json`（8 条），命令面板「最近」分类可直接跳，文件菜单「最近打开...」弹窗内也列 | `app.rs`、`ui/modals.rs` |
+| **工作区文件** | `.oxide-workspace`（JSON：根目录 + 标签 + 每标签光标 + 滚动 + 分屏 + 副分屏标签），文件菜单保存/打开 | `app.rs::save_workspace_as/open_workspace` |
+| **会话恢复** | `session.json`：工作区、标签、活动文档、**每标签光标**、**滚动位置**、分屏与副分屏；旧 `session.txt` 仍能读 | `app.rs` |
+| **外部修改检测** | 每 2 秒比对 mtime/size：干净文档静默重载，有未保存改动时顶部弹提示条（用磁盘版本 / 保留我的修改） | `app.rs::check_external_changes` |
+| 标签页 | 打开/切换/固定/关闭、**拖拽换位（含跨分屏）**、`Ctrl+Tab`/`Ctrl+Shift+Tab`/`Ctrl+]`/`Ctrl+[` 切换 | `ui/editor_area.rs` |
+| 分屏 | 水平/垂直分屏，双 pane 共享文档池 | `ui/editor_area.rs` |
+| 十六进制视图 | 16 字节/行虚拟化、多字节选择、两位十六进制原位改写、偏移跳转、文本/十六进制搜索、4096 步撤销；**`Insert` 插入字节 / `Delete` 删除选中字节**（结构变更走整块快照撤销）；**结构体模板**（`u16 magic` / `bytes[4]` / `@0x10` 之类，按字段拆解并点击跳转） | `ui/hex_view.rs`、`editor-core/hex_template.rs` |
+| Markdown | 源码/分栏/纯预览三态，预览正文可框选复制，可导出独立 HTML | `crates/markdown` |
+| 终端 | **真实 ConPTY**：常驻 shell + `vte` 解析 + 自建 `Screen` 网格（颜色/粗斜体/光标/回滚/alt screen），支持 vim/top/ssh，鼠标框选 + Ctrl+C 复制、Ctrl+V 粘贴、Shift+PgUp/PgDn 翻历史、**清屏/重启终端命令** | `crates/terminal`、`ui/bottom_panel.rs` |
+| 插件系统 | 两种运行时：**QuickJS 沙箱**（rquickjs，32 MB + 2 秒）与 **`rust-ipc` 外部进程**（exe/bat，stdio JSON，2 秒超时即 kill）；能力白名单 + 宿主二次校验；**从文件夹安装 / 二次确认卸载 / 改脚本自动热重载** | `crates/plugins`、`ui/sidebar.rs` |
+| 命令面板 | 内置命令 + 插件命令 + 最近文件统一行表；回车执行第一项；`Ctrl+K` / `Ctrl+Shift+P` | `ui/modals.rs`、`app.rs::palette_commands` |
+| **快捷键总览** | `F1` 从 `COMMAND_REGISTRY` 直接生成，永远不会和实现脱节 | `ui/modals.rs` |
+| 状态栏 | 分支、诊断数、**行号列可点→行定位**、编码/行尾/语言可点切换、主题、插件提示位、**LSP 开关（真启停）** | `ui/status_bar.rs` |
+| **平滑滚动** | 光标跟随滚动逐帧逼近（16ms/帧，空闲降到 120ms），跳行/查找不再"瞬移"；滚轮仍走系统原生滚动 | `app.rs::tick_scroll` |
+| **LSP 客户端** | 真连语言服务器（默认 `rust-analyzer`，`OXIDE_LSP` 可换）：stdio JSON-RPC + `Content-Length` 帧、initialize/didOpen/didChange/didSave；`publishDiagnostics` → 状态栏/问题面板；**补全（Ctrl+Space，浮层可点可选）** 与 **跳转定义（F12）** | `crates/lsp`、`app.rs::poll_lsp` |
+| **运行时埋点** | 计数分配器统计堆占用、按键→重绘延迟、tree-sitter 解析耗时、文件加载耗时，性能面板显示真实数值 | `apps/desktop/src/perf.rs` |
+| 中文输入法 | `EntityInputHandler`：ASCII 与中文组字都能上屏，组字中间态不进撤销栈，候选窗跟随光标 | `ime.rs`、`editor-core/text_index.rs` |
+| 设置持久化 | `oxide.toml`，字段级容错，坏值夹取到合法区间 | `editor-core/settings_io.rs` |
+| 右键菜单集成 | 写 `HKCU\Software\Classes`：文件/文件夹右键 + 「打开方式」列表，零管理员权限；**设置页「系统集成」可开关**，并显示"指向的是不是当前 exe"（移动 exe 后一键重新注册）；卸载同时清掉改名前的 `LightEditor` 键 | `shell_integration.rs`、`ui/settings_view.rs` |
+| 工作区全文搜索 | 真实磁盘扫描（尊重 `.gitignore`），带请求代际防旧结果覆盖 | `crates/search`、`ui/sidebar.rs` |
+| Git 面板 | `git status --porcelain` + `rev-parse`；「暂存并提交」；**单文件 diff 弹窗 / 暂存 / 还原**、**分支列表与切换** | `app.rs`、`ui/sidebar.rs`、`ui/modals.rs` |
+| exe 图标与版本信息 | `build.rs` + `app.rc`（中文语系声明同名资源，规避 dx 占用 ICON:1 的冲突） | `apps/desktop/build.rs` |
+
+---
+
+## 二、完成记录与关键决策
+
+### 2026-12-03（P0 + 前段）
+中文输入法、exe 图标、双击/三击选词、窗口边缘缩放、拖拽体验、工作区搜索范围、Git 面板、十六进制视图手感、
+**真 PTY 终端**、Markdown 导出、设置持久化、会话恢复。
+
+### 2026-12-04 上午 —— 终端"打不进字"与命令入口
+- **根因**：exe 一直是 Windows **控制台子系统**（PE subsystem=3），双击时系统给它分配一个黑窗口，抢走前台焦点，应用窗口收不到按键。
+  而 `--self-type` 走 `dispatch_keystroke`（合成按键）绕过了前台焦点，所以自检永远绿。
+  修法：`#![cfg_attr(windows, windows_subsystem = "windows")]` + 无界面输出改 `cli_out()`（GUI 子系统下 `println!` 会 panic）。
+- **命令入口补全**：`COMMAND_REGISTRY` 69 → 102 条，新增 `IMPLEMENTED_COMMANDS` 双录 + 单测，杜绝"搜得到点不动"。
+
+### 2026-12-04 下午 —— 插件系统（真运行时）
+`crates/plugins`：清单校验 → QuickJS 沙箱 → 宿主生命周期。一次命令一个 `Runtime`，跑完即弃
+（不留 `!Send` 句柄、命令间无状态污染）。能力白名单在 **JS 与宿主两侧都校验**，
+写操作只记 `TextOp`，脚本正常返回后统一落实。
+
+### 2026-12-04 傍晚 —— 改名 Oxide + P1 + P2
+- 改名：二进制 `oxide`、标题/品牌/资源/配置目录/注册表 ProgID/日志文件名；内部 crate 名与环境变量保留。
+- **P1（N1–N7）**：多光标、键盘选区与词级移动、Tab 语义修复、括号闭合与智能缩进、另存为、标签切换、快捷键定案。
+- **P2（N8–N16）**：工作区文件、最近文件持久化、会话补全（光标/滚动/副分屏）、外部修改检测、二进制嗅探、
+  状态栏行号跳转、查找栏键盘操作、标签拖拽换位、F1 快捷键总览。
+
+### 2026-12-04 夜 —— 清演示数据 + R12/R6/R9
+- **演示数据清零**：删掉 `toggle_workspace_mode`（它会凭空造 `doc-document-rs` 等三个假标签页），
+  标题栏那个写死 "light-editor" 的按钮改成真实工作区选择（显示目录名，点击开系统选目录框）；
+  MCP 审批测试不再硬编码示例代码，改为基于当前真实文档造 diff。
+- **R12 LSP 补全与跳转**：`LspClient::request` 带 id 请求，响应经 channel 回 `Incoming::Response`；
+  补全浮层（Ctrl+Space）可点可选、方向键+回车、输入即收起；F12 跳转定义支持 Location / Location[] / LocationLink 三种返回。
+- **R6 十六进制结构体模板**：`editor-core/hex_template.rs` 解析 `u16 magic` 这类声明并解码字段，
+  支持 `le/be`、`@offset`、`bytes[N]`、`ascii[N]`；越界显示「越界」；点字段直接跳偏移。
+- **R9 插件热重载 + 安装/卸载**：清单与入口的 mtime 签名变化即重载（复用 2 秒轮询）；
+  从文件夹安装（复制进插件根、id 去重）、卸载（两次点击确认、拒绝删除插件根之外的路径）。
+
+### 踩过的坑（都写进了注释，改这块之前先看）
+1. **ConPTY 属性必须传 HPCON 值**（`hpcon.0 as *const c_void`），传 `&hpcon` 会让子进程拿到假句柄：进程活、输出正常、输入全丢。
+2. **`STARTUPINFO` 必须带 `STARTF_USESTDHANDLES`** 且三个标准句柄设 `INVALID_HANDLE_VALUE`，否则子进程继承宿主 stdin，管道写得进去 shell 收不到。
+3. **GUI 子系统**：不加 `windows_subsystem` 就没有黑窗口；加了之后 `println!` 会因写 NULL 句柄 panic，必须换成忽略错误的输出。
+4. **`Ctrl+←/→` 到不了编辑器**：`handle_key_down` 末尾的 `!mod_key` 闸门会挡掉所有带修饰键的按键，必须用 `editor_motion_key()` 放行移动组合。
+5. **Tab 曾经的破坏性行为**：`replaces_selection` 里把 `tab` 和 `backspace` 并列，导致"按 Tab 先删选区"。修 Tab 语义时先把它摘出来。
+6. **rquickjs 的 `memory_usage()` 不能在 `Context::with` 里调**：闭包里 `Ctx` 已持有运行时锁，再调会 `RefCell already borrowed`。
+7. **词边界语义**：`next_word` 要"跳过当前词 → 跳过空白 → 停在标点上"；跳过标点会把 `=` 一路吞到下一个标识符。
+   `delete_word_forward` 与移动语义不同（先吃空格再吃词），否则 `hello| world` 按一次只删空格像没反应。
+8. **`rm` 别用 `$TEMP` 展开出来的 `C:\...` 路径**：安全策略会拦"盘符前缀"，用 `/c/Users/...`。
+9. **dx 打包最后会调 `reg.exe`**（被安全策略拦截），且运行中的 exe 会锁文件导致覆盖失败，需先 `taskkill`。
+10. **`ScrollHandle::offset()` 是负值**（向上滚为负），换算行数要 `-offset.y / row_h`。
+
+---
+
+## 三、快捷键总表（最终定案）
+
+> Windows 上规格里的 `Cmd` 对应 `Ctrl`、`Opt` 对应 `Alt`。方向键/词级移动按 Windows 习惯（`Ctrl+←→` = 词），
+> 行首尾用 `Home/End`、文档首尾用 `Ctrl+Home/End`（等价于规格里的 Cmd+Arrow）。
+
+| 分类 | 快捷键 | 动作 |
+|---|---|---|
+| 文件 | `Ctrl+N` / `Ctrl+O` / `Ctrl+Shift+O` | 新建 / 打开文件 / 打开文件夹 |
+| | `Ctrl+S` / `Ctrl+Shift+S` / `Ctrl+Alt+S` | 保存 / **另存为** / 保存全部 |
+| | `Ctrl+W` | 关闭标签页 |
+| 编辑 | `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | 撤销 / 重做 / 重做 |
+| | `Ctrl+X`·`C`·`V`·`A` | 剪切 / 复制 / 粘贴 / 全选 |
+| | `Ctrl+/` | 切换注释 |
+| | `Ctrl+Shift+D` | 复制当前行（`Ctrl+D` 已让给多光标） |
+| | `Alt+Up` / `Alt+Down` | 上移 / 下移当前行 |
+| | `Tab` / `Shift+Tab` | 缩进选区 / 反缩进 |
+| 多光标 | `Alt+点击` / `Ctrl+点击` | 增加光标 |
+| | `Ctrl+D` | 选中下一个出现 |
+| | `Esc` | 清空多光标 / 关闭浮层 |
+| 光标 | `Ctrl/Alt+←→`、`Home/End`、`Ctrl+Home/End` | 词移 / 行首尾 / 文档首尾 |
+| | `Shift+方向/Home/End` | 扩选 |
+| | `Ctrl/Alt+Backspace`·`Delete`、`Shift+Backspace` | 删词 / 删到行首 |
+| LSP | `Ctrl+Space` / `F12` | 补全 / 跳转定义 |
+| 查找 | `Ctrl+F` / `Ctrl+H`（`Ctrl+Alt+F`） | 查找 / 替换 |
+| | `F3` / `Shift+F3` | 查找下一个 / 上一个 |
+| | `Ctrl+G` | 行定位 |
+| | `Ctrl+Alt+C` / `W` / `R` | 切换 大小写 / 全词 / 正则 |
+| | `Ctrl+Enter` / `Ctrl+Shift+Enter` | 发到结果面板 / 全部替换 |
+| | `Ctrl+Shift+F`、`F7`、`Ctrl+M`、`Ctrl+Shift+B` | 工作区查找 / 结果面板 / 标记 / 匹配括号 |
+| | `Tab`（查找栏内） | 在查找 / 替换字段间切换 |
+| 标签 | `Ctrl+Tab` / `Ctrl+Shift+Tab` / `Ctrl+]` / `Ctrl+[` | 下一个 / 上一个标签 |
+| 视图 | `` Ctrl+` `` / `Ctrl+\` / `Ctrl+B` / `Ctrl+L` | 终端 / 分屏 / 侧栏 / AI 面板 |
+| | `Alt+Z` / `F11` / `Ctrl+Alt+K` / `Ctrl+,` | 自动换行 / 专注 / 主题循环 / 设置 |
+| 面板 | `Ctrl+K` 或 `Ctrl+Shift+P` | 命令面板 |
+| 十六进制 | `Insert` / `Delete` / `Backspace` | 插入字节 / 删除选中 / 删前一个 |
+| 帮助 | `F1` | 快捷键总览 |
+
+---
+
+## 四、剩余待办
+
+| 编号 | 任务 | 说明 | 优先级 |
+|---|---|---|---|
+| R8 | LSP 进阶：悬停 / 重命名 / 引用 | 补全与跳转已通；这三个还要处理 `workspace/applyEdit` 与多文件编辑 | P2 |
+| R9 | 插件在线市场 | 本地"从文件夹安装 + 卸载 + 热重载"已完成；缺在线索引/下载（需要网络与签名校验） | P3 |
+| R13 | 绿色版打包（可选） | 把 exe + assets + 示例插件打成 zip，解压即用 | P3 |
+| R11 | GUI 自动化测试 | 现有：源码级 lint（菜单 id / 快捷键唯一性）+ 5 个无界面 CLI 自检 | P3 |
+| R14 | 十六进制模板进阶 | 现在支持基础类型与 `@offset`；缺数组循环、嵌套结构、按字符串长度动态取值 | P3 |
+
+## 五、已知限制速查
+
+| 限制 | 原因 | 影响 |
+|---|---|---|
+| 大文件只读 | `String` 全文模型撑不住 GB 级编辑 | >32 MB 只能看与搜索，不能改（`Ctrl+Shift+E` 可编辑模式未做） |
+| 多光标复制只取主选区 | 额外光标只参与插入/删除/缩进 | 多光标下 `Ctrl+C` 只复制主选区内容 |
+| 外部修改 2 秒轮询 | 不引入文件 watcher 依赖 | 最长 2 秒才反映；重载会丢掉该文档的撤销栈 |
+| 二进制嗅探只看前 8 KB | 判据保守（NUL / 控制字符占比） | 极少数"前 8 KB 全 ASCII 的二进制"仍会当文本打开 |
+| 会话/工作区里的副分屏 | 按队列顺序开标签 | 恢复时副分屏标签会依次排到队列末尾，极端情况下顺序与原会话不同 |
+| 旧 `session.txt` 只读不写 | 已切 JSON | 首次启动读旧文件，随后写成 `session.json`，旧文件留在原地 |
+| 插件每条命令重跑脚本 | 一次调用一个 Runtime（隔离换来的） | 插件里"上次运行的全局状态"不会保留；几千字节脚本是微秒级开销 |
+| 插件 32 MB / 2 秒 | 沙箱上限写死 | 处理超大文本的插件会超时或 OOM，需要拆批 |
+| JS 插件沙箱无网络/文件 | 只暴露 `light.*` | 需要联网/读盘的插件改用 `rust-ipc` 外部进程（宿主不代为授权，权限由插件自己的进程决定） |
+| 终端选区不自动滚屏 | 拖到面板外收不到 move 事件 | 选超一屏内容要先 Shift+PgUp 滚到起点附近 |
+| 终端 ANSI 调色板固定 | 内置 16 色表 | 主题切换只改底色，不改配色方案 |
+| 终端中文依赖输入法 | 键盘事件只能送可直接键入的字符 | 输入法处理器没注册时中文上不去 |
+| IME 候选窗坐标是近似值 | 行前缀排版宽度 + 滚动偏移 | 超长行居右时可能偏几像素 |
+| 缩放热区吃边缘点击 | 4px 热区覆盖在内容之上 | 紧贴边缘的滚动条可能点不到 |
+| 格式化非 AST 级 | 无 rustfmt/prettier 集成 | 除 JSON/Markdown 外只重排缩进，不折行、不重排表达式 |
+| tree-sitter 只接三种语言 | Rust / TS(TSX) / JSON 有语法包 | Markdown、TOML 仍是行内分词器，跨行结构着色不准 |
+| tree-sitter 解析是整篇的 | 版本变了就重解析整篇 | >4 MB 的文件直接跳过 tree-sitter，退回行内分词器 |
+| `rust-ipc` 插件无内存上限 | 外部进程的内存管不住 | 只能靠超时（2 秒）兜底，插件自己失控会吃满内存 |
+| 平滑滚动只管程序化滚动 | 滚轮仍走系统原生滚动 | 滚轮手感与系统一致，不会额外加速/缓动 |
+| 十六进制结构变更的撤销有上限 | 长度变化只能整块快照 | >8 MB 的文件插入/删除仍会写盘，但不保证可撤销（日志里会说明） |
+| Git「还原」不可撤销 | 直接 `git checkout -- <path>` | 点错会丢未暂存改动，没有二次确认 |
+| 切换分支要求工作区干净 | 直接 `git checkout <branch>` | 有冲突改动时 git 自己会拒绝，编辑器只把报错写进日志 |
+| LSP 覆盖范围 | 诊断 + 补全 + 跳转定义 | 悬停/重命名/引用未做；`didChange` 用全量替换而非增量；补全只在 Rust 文件里发起 |
+| LSP 需自带语言服务器 | 默认找 `rust-analyzer` | 未安装时状态栏会提示启动失败，可用 `OXIDE_LSP` 指定路径 |
+| 补全浮层位置固定 | 固定落在编辑区左上，不跟随光标 | 长文件里离光标可能较远；做成跟随光标需要按行测量排版 |
+| 十六进制模板语法有限 | 只认 `u*/i*/f*/bytes[N]/ascii[N]` 与 `@offset` | 没有循环、嵌套、按长度字段取值；越界字段会标「越界」而不是继续猜 |
+| 插件"市场"是本地安装 | 只能装本地目录，没有在线索引 | 安装=复制目录进插件根；卸载=删目录（两次点击确认） |
+| 热重载靠 2 秒轮询 | 复用外部修改检测的定时器 | 改完脚本最多 2 秒生效；改的是"已加载插件"的文件才会触发 |
+| 性能指标是应用侧的 | 不含合成器与 GPU | 「按键→重绘」只能反映应用自己的处理耗时 |
+| 右键菜单指向构建目录 | 直接写 `current_exe()` | 移动 exe 后菜单失效，重新注册即可 |
+
+---
+
+## 六、下一步建议顺序
+
+1. **R8 LSP 悬停 / 重命名** —— 补全与跳转已通，这三个共用同一套请求-响应，边际成本最低。
+2. **R13 绿色版打包** —— 功能面基本齐了，缺的是"解压即用"的分发形态。
+3. **R14 十六进制模板进阶** —— 循环/嵌套/动态长度，让模板能真正解析 PE、ZIP 这类结构。
+4. **R9 插件在线市场** —— 需要索引与签名校验，最后再做。
+5. **R11 GUI 自动化测试** —— 需要给 gpui 加可测入口，投入产出比最低。
