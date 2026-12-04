@@ -222,7 +222,7 @@
 | 目录约定 | `crates/*` 统一以 `oxide-` 为包名前缀，二进制名 `oxide`；示例插件 id 为 `com.oxide.*` |
 | 不入库 | `target/`、`oxide.toml`、`session.json`、`recent.json`、`plugins/plugins-state.json`、`.workbuddy/`（见 `.gitignore`） |
 | 换行 | `.gitattributes` 统一 LF；`.bat` / `.cmd` / `.ps1` 保持 CRLF（cmd.exe 对 LF 的批处理会解析错位） |
-| CI | `.github/workflows/ci.yml`：ubuntu 跑 `cargo fmt --check`；`build` 三端矩阵（windows-latest / macos-latest / ubuntu-latest）各跑 `cargo test --workspace --all-targets` + clippy（不阻断）+ release 构建，产物按平台作 artifact（`oxide-windows-x64` / `oxide-macos-arm64` / `oxide-linux-x64`）。Linux 需要 apt 装 xkbcommon / wayland / fontconfig / vulkan 开发包 |
+| CI | `.github/workflows/ci.yml`：ubuntu 跑 `cargo fmt --check`；`build` 三端矩阵（windows-latest / macos-13 / ubuntu-latest）各跑 `cargo test --workspace --all-targets` + clippy（不阻断）+ release 构建，产物按平台作 artifact（`oxide-windows-x64` / `oxide-macos-x64` / `oxide-linux-x64`）。Linux 需要 apt 装 xkbcommon / wayland / fontconfig / vulkan 开发包 |
 | Clippy | 当前 34 条告警，只作信息展示、不阻断（`-D warnings` 打开前要先清一遍） |
 | 发版 | `.github/workflows/release.yml`：push `v*` tag 时三端并行构建，各自打绿色包（Windows `.zip`、macOS / Linux `.tar.gz`，含可执行文件 + LICENSE + README + 示例插件）并作为同一份 Release 的资产上传 |
 
