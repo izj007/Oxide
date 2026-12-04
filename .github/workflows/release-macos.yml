@@ -1,0 +1,57 @@
+name: Release (macOS)
+
+# macOS 包单独一条流水线：GitHub 的 macOS 托管跑者经常长时间排队，
+# 和 Windows/Linux 放在同一个 needs 链里会让整个 Release 一起等。
+# 这条工作流排上队就构建，然后把 tar.gz 补进同一个 tag 的 Release；
+# 排不上时什么都不影响，Windows/Linux 的包早已发布。
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要补包的 tag（例如 v0.1.0）"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  macos:
+    name: package (macos-arm64)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos-arm64
+
+      - name: Build release
+        run: cargo build --release -p oxide-desktop
+
+      - name: Assemble
+        shell: bash
+        run: |
+          mkdir -p dist/Oxide
+          cp target/release/oxide dist/Oxide/
+          cp LICENSE README.md dist/Oxide/
+          cp -R plugins dist/Oxide/plugins
+          rm -f dist/Oxide/plugins/plugins-state.json
+          chmod +x dist/Oxide/oxide
+          tar -C dist -czf dist/Oxide-macos-arm64.tar.gz Oxide
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          files: dist/Oxide-macos-arm64.tar.gz
+          fail_on_unmatched_files: true

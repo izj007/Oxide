@@ -108,7 +108,7 @@ cargo build --release -p oxide-desktop
 首次启动会在配置目录生成 `oxide.toml`、示例插件 `plugins/hello-text` 与插件说明 `plugins/README.md`。
 
 不想自己编译的话，直接到 [Releases](https://github.com/izj007/Oxide/releases) 下对应平台的绿色包
-（Windows x64 / macOS x64 / Linux x64，解压即用；Apple Silicon 走 Rosetta 2 运行）。
+（Windows x64 / Linux x64 随 tag 发布；macOS arm64 由独立工作流在跑者可用时补进同一个 Release）。
 
 ```bash
 cargo test --workspace          # 131 个单测

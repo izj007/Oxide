@@ -1,6 +1,8 @@
 name: Release
 
-# 打 tag 即出三端包：git tag v0.1.0 && git push origin v0.1.0
+# 打 tag 即出包：git tag v0.1.0 && git push origin v0.1.0
+# Windows / Linux 走这里；macOS 单独一个工作流（见 release-macos.yml）——
+# GitHub 的 macOS 托管跑者经常排不上队，放在同一个 needs 链里会把发布一起拖住。
 on:
   push:
     tags:
@@ -23,11 +25,6 @@ jobs:
           - os: windows-latest
             name: windows-x64
             asset: Oxide-windows-x64.zip
-          # Apple Silicon 托管跑者长期抢不到机器（"job was not acquired"），
-          # 改用 Intel 跑者出 x64 包：Apple Silicon 上通过 Rosetta 2 可直接运行。
-          - os: macos-13
-            name: macos-x64
-            asset: Oxide-macos-x64.tar.gz
           - os: ubuntu-latest
             name: linux-x64
             asset: Oxide-linux-x64.tar.gz
@@ -83,8 +80,8 @@ jobs:
           chmod +x dist/Oxide/oxide
           tar -C dist -czf "dist/${{ matrix.asset }}" Oxide
 
-      # 三端各自只上传工件，真正的 Release 由下面的 release job 统一创建：
-      # 三个 job 同时调 gh-release 会抢着建同一个 Release（先建的赢，其余的 404）。
+      # 各平台只上传工件，Release 由下面的 release job 统一创建：
+      # 两个 job 同时调 gh-release 会抢着建同一个 Release（先建的赢，另一个 404）。
       - uses: actions/upload-artifact@v4
         with:
           name: pkg-${{ matrix.name }}
