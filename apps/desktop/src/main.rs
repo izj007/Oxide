@@ -12,7 +12,28 @@ mod assets;
 mod icons;
 mod ime;
 mod perf;
+// 资源管理器右键菜单只有 Windows 有；其它平台给一份同签名占位实现，
+// 这样上层的调用点不用到处写 cfg，跨平台编译也不会断。
+#[cfg(windows)]
 mod shell_integration;
+#[cfg(not(windows))]
+mod shell_integration {
+    pub fn is_registered() -> bool {
+        false
+    }
+    pub fn registered_command() -> Option<String> {
+        None
+    }
+    pub fn points_to_current_exe() -> bool {
+        false
+    }
+    pub fn register() -> Result<(), String> {
+        Err("资源管理器右键菜单仅支持 Windows".to_string())
+    }
+    pub fn unregister() -> Result<(), String> {
+        Err("资源管理器右键菜单仅支持 Windows".to_string())
+    }
+}
 mod theme_ext;
 mod ui;
 mod window_chrome;

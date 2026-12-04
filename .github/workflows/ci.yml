@@ -26,20 +26,52 @@ jobs:
           components: rustfmt
       - run: cargo fmt --all -- --check
 
-  windows:
-    name: build & test (windows)
-    runs-on: windows-latest
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # 一端挂了也要看到另外两端的结果，否则要来回改三轮
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows x64
+            artifact: oxide-windows-x64
+            binary: target/release/oxide.exe
+          - os: macos-latest
+            name: macOS arm64
+            artifact: oxide-macos-arm64
+            binary: target/release/oxide
+          - os: ubuntu-latest
+            name: linux x64
+            artifact: oxide-linux-x64
+            binary: target/release/oxide
     steps:
       - uses: actions/checkout@v4
+
+      # gpui 的 Linux 后端要 xkbcommon / wayland / fontconfig / vulkan 这些开发包
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev \
+            libfontconfig1-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libx11-xcb-dev \
+            libvulkan-dev \
+            libssl-dev \
+            libzstd-dev
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
 
-      # target/ 有 10+ GB 的编译产物，缓存是这条流水线能不能跑得快的关键
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: windows-x64
+          shared-key: ${{ matrix.os }}
 
       - name: Test
         run: cargo test --workspace --all-targets
@@ -53,7 +85,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: oxide-windows-x64
-          path: target/release/oxide.exe
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.binary }}
           if-no-files-found: error
           retention-days: 14

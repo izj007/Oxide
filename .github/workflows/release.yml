@@ -1,6 +1,6 @@
 name: Release
 
-# 打 tag 即出包：git tag v0.1.0 && git push origin v0.1.0
+# 打 tag 即出三端包：git tag v0.1.0 && git push origin v0.1.0
 on:
   push:
     tags:
@@ -13,36 +13,76 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  windows:
-    name: package (windows)
-    runs-on: windows-latest
+  package:
+    name: package (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x64
+            asset: Oxide-windows-x64.zip
+          - os: macos-latest
+            name: macos-arm64
+            asset: Oxide-macos-arm64.tar.gz
+          - os: ubuntu-latest
+            name: linux-x64
+            asset: Oxide-linux-x64.tar.gz
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev \
+            libfontconfig1-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libx11-xcb-dev \
+            libvulkan-dev \
+            libssl-dev \
+            libzstd-dev
 
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: windows-x64
+          shared-key: ${{ matrix.os }}
 
       - name: Build release
         run: cargo build --release -p oxide-desktop
 
-      # 绿色版：exe + 许可证 + 示例插件，解压即用
-      - name: Assemble portable folder
+      # 绿色版：可执行文件 + 许可证 + 说明 + 示例插件，解压即用
+      - name: Assemble (windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $dist = "dist/Oxide"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           Copy-Item target/release/oxide.exe $dist
-          Copy-Item LICENSE $dist
-          Copy-Item README.md $dist
+          Copy-Item LICENSE, README.md $dist
           Copy-Item -Recurse plugins $dist/plugins
           Remove-Item -Force "$dist/plugins/plugins-state.json" -ErrorAction SilentlyContinue
-          Compress-Archive -Path "$dist/*" -DestinationPath "dist/Oxide-${{ github.ref_name }}-windows-x64.zip"
+          Compress-Archive -Path "$dist/*" -DestinationPath "dist/${{ matrix.asset }}"
+
+      - name: Assemble (unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p dist/Oxide
+          cp target/release/oxide dist/Oxide/
+          cp LICENSE README.md dist/Oxide/
+          cp -R plugins dist/Oxide/plugins
+          rm -f dist/Oxide/plugins/plugins-state.json
+          chmod +x dist/Oxide/oxide
+          tar -C dist -czf "dist/${{ matrix.asset }}" Oxide
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Oxide-${{ github.ref_name }}-windows-x64.zip
+          files: dist/${{ matrix.asset }}
           generate_release_notes: true
