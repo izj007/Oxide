@@ -23,6 +23,14 @@ Oxide 不是又一个基于 Electron 的编辑器。整个界面由 GPUI（Zed �
 不做"跨平台妥协后的半成品"。macOS / Linux 现在也能编译并出包（CI 三端构建），
 但**终端与非 Windows 平台的部分系统集成还是占位实现**，日常用请优先选择 Windows 版本。
 
+![Oxide 主界面](docs/images/screenshot-main.png)
+
+三套主题随时切换（`Ctrl+Alt+K`）：
+
+| Light | Dark | High Contrast |
+|---|---|---|
+| ![](docs/images/screenshot-main.png) | ![](docs/images/screenshot-dark.png) | ![](docs/images/screenshot-contrast.png) |
+
 ### 功能
 
 **编辑**
@@ -228,6 +236,9 @@ cargo test --workspace
 代码里大量注释是在解释"为什么这么写"（尤其是 ConPTY 句柄、`ScrollHandle` 负偏移、词边界语义这几处），
 改之前建议先看 `docs/TODO.md` 的「踩过的坑」。
 
+文档里的截图用 `python scripts/screenshot.py --title Oxide --out docs/images/xxx.png` 生成
+（纯 Win32 GDI + zlib 手写 PNG，不需要 Pillow）。
+
 ### 许可
 
 [MIT](LICENSE)。
@@ -247,6 +258,14 @@ The bias is deliberate: **first-class Windows** (ConPTY terminal, Explorer conte
 rather than a compromise that is mediocre everywhere. macOS and Linux now build and ship too
 (the CI matrix produces artifacts for all three), but **the terminal and some OS integrations are
 still stubs off Windows** — prefer the Windows build for daily use.
+
+![Oxide main window](docs/images/screenshot-main.png)
+
+Three themes, switchable with `Ctrl+Alt+K`:
+
+| Light | Dark | High Contrast |
+|---|---|---|
+| ![](docs/images/screenshot-main.png) | ![](docs/images/screenshot-dark.png) | ![](docs/images/screenshot-contrast.png) |
 
 ### Features
 
