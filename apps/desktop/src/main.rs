@@ -9,6 +9,7 @@
 
 mod app;
 mod assets;
+mod backup;
 mod icons;
 mod ime;
 mod perf;
@@ -85,6 +86,13 @@ fn main() {
             // 无界面检查右键菜单注册状态（reg.exe 常被安全策略拦，用这个替代）
             if std::env::args().any(|a| a == "--shell-test") {
                 shell_self_test();
+                cx.quit();
+                return;
+            }
+
+            // 无界面更新自检：`--update-test`，打印版本比较与挑中的资产
+            if std::env::args().any(|a| a == "--update-test") {
+                update_self_test();
                 cx.quit();
                 return;
             }
@@ -311,6 +319,47 @@ fn pty_self_test(cmd: &str) {
         pty.try_wait()
     ));
     cli_out(&state.screen.all_text());
+}
+
+/// 无界面跑一遍更新检查：当前版本 → 最新 tag → 是否更新 → 挑哪个包。
+///
+/// 网络不通时也会把原因打出来，省得靠"设置页那句话"猜。
+fn update_self_test() {
+    let settings_path = app::default_settings_path();
+    let mut settings = oxide_core::EditorSettings::default();
+    let _ = oxide_core::settings_io::load_from(&settings_path, &mut settings);
+    let config = oxide_update::Config {
+        api_base: settings.update_api.clone(),
+        mirror: settings.update_mirror.clone(),
+    };
+    cli_out(&format!(
+        "[update-test] 当前 v{} · API {} · 镜像 {}",
+        env!("CARGO_PKG_VERSION"),
+        config.api_base,
+        if config.mirror.is_empty() {
+            "（直连）"
+        } else {
+            &config.mirror
+        }
+    ));
+    match oxide_update::latest(&config) {
+        Ok(release) => {
+            cli_out(&format!(
+                "[update-test] 最新 {} · 是否更新 {}",
+                release.tag_name,
+                oxide_update::is_newer(env!("CARGO_PKG_VERSION"), &release.tag_name)
+            ));
+            match oxide_update::asset_for_current_platform(&release) {
+                Some(asset) => cli_out(&format!(
+                    "[update-test] 选中资产 {}（{} KB）",
+                    asset.name,
+                    asset.size / 1024
+                )),
+                None => cli_out("[update-test] 最新版本里没有当前平台的包"),
+            }
+        }
+        Err(err) => cli_out(&format!("[update-test] 检查失败: {err}")),
+    }
 }
 
 /// 无界面打印右键菜单注册状态：是否注册、指向哪条命令、指向的是不是当前 exe。

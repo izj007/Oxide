@@ -11,6 +11,7 @@ members = [
   "crates/ai-mcp",
   "crates/plugins",
   "crates/lsp",
+  "crates/update",
   "apps/desktop",
 ]
 
@@ -42,6 +43,7 @@ oxide-terminal = { path = "crates/terminal" }
 oxide-ai-mcp = { path = "crates/ai-mcp" }
 oxide-plugin = { path = "crates/plugins" }
 oxide-lsp = { path = "crates/lsp" }
+oxide-update = { path = "crates/update" }
 
 [profile.release]
 lto = "thin"

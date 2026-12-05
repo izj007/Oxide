@@ -616,6 +616,8 @@ pub fn render_title_bar(
                 false,
                 false,
             ),
+            act("help.check_update", "检查更新...", "", false, false),
+            act("help.apply_update", "下载并安装更新", "", true, false),
         ],
         Some(TitleMenuKind::Ai) => vec![
             act(

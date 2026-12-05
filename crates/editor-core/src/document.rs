@@ -482,6 +482,12 @@ pub struct EditorSettings {
     pub require_edit_approval: bool,
     pub allow_remote_mcp: bool,
     pub large_file_threshold_mb: u32,
+    /// 启动时检查更新
+    pub update_on_start: bool,
+    /// GitHub API 根地址（可换成镜像代理）
+    pub update_api: String,
+    /// 下载前缀，例如 `https://ghfast.top/`；留空直连 GitHub
+    pub update_mirror: String,
 }
 
 impl Default for EditorSettings {
@@ -507,6 +513,9 @@ impl Default for EditorSettings {
             allow_remote_mcp: false,
             // 超过该大小改走 mmap 只读虚拟化视图：String 模型不适合把上百 MB 装进内存反复克隆。
             large_file_threshold_mb: 32,
+            update_on_start: true,
+            update_api: "https://api.github.com".to_string(),
+            update_mirror: String::new(),
         }
     }
 }

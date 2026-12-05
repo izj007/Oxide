@@ -510,6 +510,18 @@ pub const COMMAND_REGISTRY: &[CommandItem] = &[
     cmd("ai.refactor", "AI 生成重构 Diff 建议", "AI", None),
     cmd("help.shortcuts", "快捷键总览（F1）", "帮助", Some("F1")),
     cmd(
+        "help.check_update",
+        "检查更新（GitHub Releases）",
+        "帮助",
+        None,
+    ),
+    cmd(
+        "help.apply_update",
+        "下载并安装更新（完成后自动重启）",
+        "帮助",
+        None,
+    ),
+    cmd(
         "view.open_settings",
         "打开编辑器设置",
         "首选项",

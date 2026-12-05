@@ -17,6 +17,7 @@ oxide-fs.workspace = true
 oxide-markdown.workspace = true
 oxide-plugin.workspace = true
 oxide-lsp.workspace = true
+oxide-update.workspace = true
 oxide-search.workspace = true
 oxide-syntax.workspace = true
 oxide-terminal.workspace = true

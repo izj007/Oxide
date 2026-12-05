@@ -1,6 +1,6 @@
 # Oxide · 模块完成度与待办清单
 
-> 更新时间：2026-12-05 00:30
+> 更新时间：2026-12-06 00:10
 > 仓库：<https://github.com/izj007/Oxide>（MIT）
 > 构建：`cargo build --release -p oxide-desktop`
 > 产物：`target/release/oxide.exe`（CI 会把同一个文件作为 artifact 上传）
@@ -19,7 +19,7 @@
 | `oxide.exe --syntax-test "<文件>"` | 打印该文件前 12 行的着色 token（确认走的是 tree-sitter 还是行内分词器） |
 | `oxide.exe --shell-test` | 打印右键菜单是否注册、指向哪条命令、是否指向当前 exe（`reg.exe` 常被安全策略拦，用这个替代） |
 
-单测：`cargo test --workspace` **131 个全绿**（core 63 + plugin 18 + terminal 14 + lsp 7 + desktop 6 + fs 5 + markdown 5 + theme 3 + 其余 10）。
+单测：`cargo test --workspace` **138 个全绿**（core 63 + plugin 18 + terminal 14 + lsp 7 + desktop 6 + fs 5 + markdown 5 + theme 3 + 其余 10）。
 命令面板：`COMMAND_REGISTRY` **102 条**，全部有实现分支（`command_registry_is_wired` 单测双向校验）。
 
 ---
@@ -259,3 +259,21 @@ macOS 包由独立工作流补入（本条流水线在跑者可用时执行）�
    验接线"两个确定性断言。
 4. **构建缓存会把磁盘吃满**：`target/` 涨到 13 GB、CI 用的 `target/debug/build` 8 GB。
    本机曾因磁盘 0 可用导致 `cargo test` 报 `os error 112`；清理时注意被移到回收站的那部分也要清。
+
+---
+
+## 九、未保存缓存与自动更新（2026-12-06）
+
+| 能力 | 实现 |
+|---|---|
+| 未保存内容缓存 | `apps/desktop/src/backup.rs`：脏文档 → `<配置目录>/backup/index.json` + `<id>.txt`，2 秒轮询同步（内容签名不变就不写盘）；启动时 `restore_backups` 重建未命名标签，真实文件则先打开再把缓存正文盖上去（`saved_content` 仍取磁盘内容，所以恢复后是"已修改"） |
+| 自动更新 | `crates/update`：查 `releases/latest` → 版本比较 → 按平台挑资产 → 下载 → 解 zip 取 `oxide.exe` → 把运行中的 exe 改名成 `.old` 再拷新的 → 重启；下次启动 `cleanup_old` 删掉 `.old` |
+| 镜像 | 设置 `[update]` 段：`api`（API 根地址）、`mirror`（下载前缀）、`check_on_start`；设置页可改，输入即写回配置 |
+| 自检 | `oxide.exe --update-test` 打印当前版本 / 最新 tag / 是否更新 / 选中的包 |
+
+已知限制：
+
+- 自动替换**只在 Windows 生效**（macOS/Linux 发布包是 `.tar.gz`，当前只实现 zip 解包；点安装会明确提示手动下载）。
+- 缓存跳过只读文档、mmap 大文件与空文档；崩溃最多丢 2 秒内的输入。
+- 更新下载是整包读进内存再写盘（包 10~20 MB），镜像返回错误页时受 256 MB 上限保护。
+- 镜像只改下载地址；API 若也慢，需要把 `api` 换成对应代理地址。

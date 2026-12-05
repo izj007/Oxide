@@ -1,5 +1,6 @@
 use crate::app::OxideApp;
 use crate::theme_ext::color;
+use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -248,6 +249,127 @@ pub fn render_settings_view(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl 
                                             ),
                                     )
                                 }),
+                        ),
+                )
+                // 更新：检查 GitHub Releases、下载并替换当前程序
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .text_color(color(p.text_primary))
+                                .child("更新 (Updates)"),
+                        )
+                        .child(
+                            div()
+                                .p_3()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(color(p.border))
+                                .bg(color(p.bg_surface))
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                // 版本 + 状态
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_3()
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_col()
+                                                .gap(px(2.))
+                                                .child(
+                                                    div()
+                                                        .text_size(px(12.5))
+                                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                                        .text_color(color(p.text_primary))
+                                                        .child(format!("当前版本 v{}", env!("CARGO_PKG_VERSION"))),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_size(px(11.5))
+                                                        .text_color(color(if app.update_state.has_update() { p.accent } else { p.text_muted }))
+                                                        .child(app.update_state.label()),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("set-check-update")
+                                                .cursor_pointer()
+                                                .px(px(10.))
+                                                .py_1()
+                                                .rounded(px(4.))
+                                                .text_size(px(11.5))
+                                                .bg(color(p.bg_elevated))
+                                                .text_color(color(p.text_secondary))
+                                                .hover(|s| s.bg(color(p.bg_hover)))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.check_update(cx);
+                                                    cx.notify();
+                                                }))
+                                                .child("检查更新"),
+                                        ),
+                                )
+                                // 安装按钮：只有发现新版本时才高亮
+                                .when(app.update_state.has_update(), |el| {
+                                    el.child(
+                                        div()
+                                            .id("set-apply-update")
+                                            .cursor_pointer()
+                                            .px_3()
+                                            .py(px(5.))
+                                            .rounded(px(4.))
+                                            .bg(color(p.accent))
+                                            .text_color(color(p.accent_fg))
+                                            .text_size(px(11.5))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.apply_update(cx);
+                                                cx.notify();
+                                            }))
+                                            .child("下载并安装（完成后自动重启）"),
+                                    )
+                                })
+                                // 更新源
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .text_size(px(11.5))
+                                                .text_color(color(p.text_secondary))
+                                                .child("GitHub API 地址"),
+                                        )
+                                        .child(Input::new(&app.update_api_input)),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .text_size(px(11.5))
+                                                .text_color(color(p.text_secondary))
+                                                .child("下载镜像前缀（GitHub 访问慢时用，例如 https://ghfast.top/）"),
+                                        )
+                                        .child(Input::new(&app.update_mirror_input)),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(10.5))
+                                        .text_color(color(p.text_muted))
+                                        .child("镜像只影响下载地址；API 地址换成镜像的 API 代理可加速版本检查。留空表示直连 GitHub。"),
+                                ),
                         ),
                 )
                 // Font size

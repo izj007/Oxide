@@ -46,6 +46,8 @@ Oxide 不是又一个基于 Electron 的编辑器。整个界面由 GPUI（Zed �
 
 - 多标签 + 水平/垂直分屏（共享文档池），标签拖拽换位，可拖到另一个分屏
 - 会话恢复：工作区、标签、**每个标签各自的光标与滚动位置**、分屏布局
+- **未保存内容不丢**：`未命名-*.txt` 与有改动的文件每 2 秒写一份到配置目录的 `backup/`，
+  下次启动自动恢复（带"已修改"标记，保存后缓存自动清掉）
 - 工作区文件 `.oxide-workspace`：把一套标签 + 光标 + 滚动存成文件，随时还原
 - 最近打开（落盘 8 条，命令面板里直接搜）
 - 自动编码与行尾检测（UTF-8/BOM/GB18030/GBK/UTF-16/Big5/Shift_JIS，无损切换）、`Ctrl+Shift+S` 另存为
@@ -91,6 +93,12 @@ Oxide 不是又一个基于 Electron 的编辑器。整个界面由 GPUI（Zed �
   写操作只记录成操作队列，脚本正常返回后由宿主统一落实——脚本跑到一半崩掉不会留半个改动
 - 从文件夹安装、卸载（二次确认）、改脚本自动热重载
 
+**更新与分发**
+
+- **自动更新**：启动 3 秒后查 GitHub Releases，发现新版本会在状态栏提示；设置 → 更新里可一键下载、
+  替换当前 exe 并重启（替换前会把未保存内容和会话落盘）
+- **镜像支持**：设置里可填下载镜像前缀（如 `https://ghfast.top/`）与 API 代理地址，国内网络也能更新
+
 **系统集成**
 
 - 无系统标题栏的自绘窗口（四边四角拖拽缩放）
@@ -119,7 +127,7 @@ cargo build --release -p oxide-desktop
 （Windows x64 / Linux x64 随 tag 发布；macOS arm64 由独立工作流在跑者可用时补进同一个 Release）。
 
 ```bash
-cargo test --workspace          # 131 个单测
+cargo test --workspace          # 138 个单测
 cargo fmt --all -- --check      # 格式检查
 ```
 
@@ -135,6 +143,7 @@ GUI 里点不出来的链路，这些入口能断言（输出同时写入 `%TEMP
 | `oxide.exe --self-type "<文本>"` | 把文本当真实按键派发，验证"按键 → PTY"链路 |
 | `oxide.exe --run "<cmd>"` | 启动后直接在终端执行一条命令 |
 | `oxide.exe --shell-test` | 打印右键菜单注册状态与指向 |
+| `oxide.exe --update-test` | 查一次 GitHub 最新 Release，打印版本比较与挑中的安装包（网络不通也会打印原因） |
 | `oxide.exe --register-shell-menu` / `--unregister-shell-menu` | 无界面注册 / 移除右键菜单 |
 
 ### 快捷键（节选）
@@ -284,6 +293,8 @@ Three themes, switchable with `Ctrl+Alt+K`:
 
 - Tabs + horizontal/vertical split (shared document pool), drag to reorder, drag across splits
 - Session restore: workspace, tabs, **per-tab cursor and scroll position**, split layout
+- **Nothing unsaved is lost**: untitled buffers and dirty files are cached to `backup/` every two
+  seconds and restored on next launch (still flagged as modified; the cache is dropped after saving)
 - Workspace files (`.oxide-workspace`): snapshot tabs + cursors + scroll into a file and restore later
 - Recent files (8 entries, persisted), encoding/line-ending detection
   (UTF-8/BOM/GB18030/GBK/UTF-16/Big5/Shift_JIS), Save As
@@ -330,6 +341,13 @@ Three themes, switchable with `Ctrl+Alt+K`:
   applied only after the script returns cleanly
 - Install from folder, uninstall with confirmation, hot reload on file change
 
+**Updates**
+
+- **Auto-update**: checks GitHub Releases shortly after launch and offers an update in the status bar;
+  Settings → Updates downloads the archive, swaps the running binary and restarts (session and
+  unsaved buffers are flushed first)
+- **Mirror support**: configurable download prefix (e.g. `https://ghfast.top/`) and API base
+
 ### Quick start
 
 Prerequisites: Rust stable (edition 2024), and on Windows an MSVC toolchain plus the Windows SDK
@@ -343,7 +361,7 @@ cargo build --release -p oxide-desktop
 ```
 
 ```bash
-cargo test --workspace          # 131 unit tests
+cargo test --workspace          # 138 unit tests
 cargo fmt --all -- --check
 ```
 

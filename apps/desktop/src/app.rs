@@ -1,3 +1,4 @@
+use crate::backup;
 use crate::theme_ext::sync_gpui_kit_theme;
 use crate::ui::{
     activity_bar::render_activity_bar, ai_panel::render_ai_panel,
@@ -166,6 +167,8 @@ pub const IMPLEMENTED_COMMANDS: &[&str] = &[
     "plugin.rescan",
     "plugin.install",
     "help.shortcuts",
+    "help.check_update",
+    "help.apply_update",
     "plugin.open_folder",
     "mcp.simulate_approval",
 ];
@@ -362,6 +365,45 @@ pub struct CompletionPopup {
 pub struct GitDiffView {
     pub title: String,
     pub rows: Vec<(char, String)>,
+}
+
+/// 自动更新的状态机。
+#[derive(Debug, Clone)]
+pub enum UpdateState {
+    /// 还没查过
+    Idle,
+    /// 正在查 GitHub
+    Checking,
+    /// 已是最新（带当前版本号）
+    UpToDate(String),
+    /// 有新版本可用
+    Available {
+        tag: String,
+        asset: oxide_update::Asset,
+    },
+    /// 正在下载 / 解包
+    Downloading,
+    /// 已替换，等待重启
+    Ready,
+    Failed(String),
+}
+
+impl UpdateState {
+    pub fn label(&self) -> String {
+        match self {
+            UpdateState::Idle => "尚未检查".to_string(),
+            UpdateState::Checking => "正在检查更新…".to_string(),
+            UpdateState::UpToDate(v) => format!("已是最新版本（v{v}）"),
+            UpdateState::Available { tag, .. } => format!("发现新版本 {tag}"),
+            UpdateState::Downloading => "正在下载更新…".to_string(),
+            UpdateState::Ready => "更新已就绪，即将重启".to_string(),
+            UpdateState::Failed(err) => format!("检查失败：{err}"),
+        }
+    }
+
+    pub fn has_update(&self) -> bool {
+        matches!(self, UpdateState::Available { .. })
+    }
 }
 
 /// 平滑滚动动画：从 `current` 逐帧逼近 `target`（单位是"滚动距离"，不是像素坐标）。
@@ -753,6 +795,18 @@ pub struct OxideApp {
     pub recent_paths: Vec<String>,
     /// 最近文件列表的落盘位置（与配置同目录）。
     pub recent_path: PathBuf,
+    /// 未保存内容的缓存目录（`<配置目录>/backup`）。
+    pub backup_dir: PathBuf,
+    /// 自动更新状态
+    pub update_state: UpdateState,
+    /// 设置页里的 GitHub API 输入框
+    pub update_api_input: Entity<InputState>,
+    /// 设置页里的镜像前缀输入框
+    pub update_mirror_input: Entity<InputState>,
+    /// 上次写缓存时的内容签名，用来避免每帧都重写文件。
+    pub backup_signature: String,
+    /// 恢复"有未保存改动的真实文件"时，等文件加载完再覆盖正文。
+    pub pending_dirty_content: std::collections::HashMap<String, String>,
 
     // 十六进制视图
     pub hex: Option<HexView>,
@@ -843,6 +897,7 @@ impl OxideApp {
             .map(|d| d.join("recent.json"))
             .unwrap_or_else(|| PathBuf::from("recent.json"));
         let recent_paths = read_recent(&recent_path);
+        let backup_dir = backup::dir(&settings_path);
         let session = read_session(&session_path);
         let pending_restore_cursor = session.active.as_ref().and_then(|active| {
             session
@@ -893,6 +948,18 @@ impl OxideApp {
             .new(|cx| InputState::new(window, cx).placeholder("输入编程问题，或点击重构 Diff..."));
         let hex_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("搜索：4D 5A 90 或普通文本"));
+        let update_api_input = cx.new(|cx| {
+            let mut state =
+                InputState::new(window, cx).placeholder("https://api.github.com（可换成镜像 API）");
+            state.set_value(settings.update_api.clone(), window, cx);
+            state
+        });
+        let update_mirror_input = cx.new(|cx| {
+            let mut state =
+                InputState::new(window, cx).placeholder("https://ghfast.top/（留空则直连 GitHub）");
+            state.set_value(settings.update_mirror.clone(), window, cx);
+            state
+        });
         let hex_template_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("u16 magic | u32 count | bytes[4] tag（回车解析）")
@@ -928,6 +995,30 @@ impl OxideApp {
             }
             cx.notify();
         })
+        .detach();
+
+        // 更新源的两个输入框：改完立刻写回设置（下次保存配置时落盘）
+        cx.subscribe_in(
+            &update_api_input,
+            window,
+            |this, state, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.settings.update_api = state.read(cx).value().to_string();
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &update_mirror_input,
+            window,
+            |this, state, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.settings.update_mirror = state.read(cx).value().to_string();
+                    cx.notify();
+                }
+            },
+        )
         .detach();
 
         // 十六进制模板：回车即解析
@@ -1241,6 +1332,12 @@ impl OxideApp {
             open_path_open: false,
             recent_paths,
             recent_path,
+            backup_dir,
+            update_state: UpdateState::Idle,
+            update_api_input,
+            update_mirror_input,
+            backup_signature: String::new(),
+            pending_dirty_content: std::collections::HashMap::new(),
             hex: None,
             hex_scroll: ScrollHandle::new(),
             ime_marked: None,
@@ -1274,6 +1371,16 @@ impl OxideApp {
         };
         // 启动时读一次右键菜单状态，设置页才能显示"已注册/未注册/指向旧路径"
         this.refresh_shell_state();
+        // 上次更新留下的 .old 文件（运行中的 exe 只能改名不能删）
+        oxide_update::cleanup_old();
+        // 启动几秒后再查更新：让首屏先画出来，网络慢也不影响打开速度
+        if this.settings.update_on_start {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_secs(3)).await;
+                this.update(cx, |this, cx| this.check_update(cx)).ok();
+            })
+            .detach();
+        }
         this
     }
 
@@ -1804,6 +1911,13 @@ impl OxideApp {
             .map(|d| (d.path.clone(), d.content.clone()));
         if let (Some(client), Some((doc_path, text))) = (self.lsp.as_mut(), lsp_target) {
             let _ = client.did_open(Path::new(&doc_path), &text);
+        }
+        // 恢复"有未保存改动"的文件：磁盘内容当基线，缓存正文盖上去
+        if let Some(cached) = self.pending_dirty_content.remove(&path)
+            && let Some(doc) = self.doc_by_id_mut(&id)
+        {
+            doc.content = cached;
+            doc.version += 1;
         }
         // 跳转定义时目标文件是"加载完才知道 doc_id"的，这里补一下
         let jump_line = self
@@ -2769,6 +2883,8 @@ impl OxideApp {
     ///
     /// 干净文档静默重载；有未保存改动就挂起提示，不擅自覆盖用户的编辑。
     pub fn check_external_changes(&mut self, cx: &mut Context<Self>) {
+        // 未保存内容落缓存：崩溃/强杀之后还能捞回来
+        self.sync_backups();
         // 插件热重载：脚本改了就重新加载（不需要手动点刷新）
         let reloaded = self.plugin_host.hot_reload();
         if !reloaded.is_empty() {
@@ -3312,6 +3428,8 @@ impl OxideApp {
 
     /// 启动时按会话文件恢复工作区与标签页。
     pub fn restore_session(&mut self, cx: &mut Context<Self>) {
+        // 先把上次没保存的内容捞回来，再按会话开标签
+        self.restore_backups(cx);
         let session = read_session(&self.session_path);
         self.session_cursors = session
             .cursors
@@ -3864,6 +3982,250 @@ impl OxideApp {
             };
             self.append_log(msg);
         }
+    }
+
+    /// 把"有改动但没保存"的文档同步到缓存目录。
+    ///
+    /// 由 2 秒一次的轮询调用：只有内容签名变了才真正落盘，普通输入不会每帧都写文件。
+    pub fn sync_backups(&mut self) {
+        let mut items: Vec<(String, String, String, bool, String)> = Vec::new();
+        let mut signature = String::new();
+        for doc in &self.documents {
+            if doc.read_only || doc.is_large() || doc.content.is_empty() || !doc.is_dirty() {
+                continue;
+            }
+            let untitled = doc.id.starts_with("doc-untitled-");
+            signature.push_str(&format!(
+                "{}:{}:{};",
+                doc.id,
+                doc.version,
+                doc.content.len()
+            ));
+            items.push((
+                doc.id.clone(),
+                doc.name.clone(),
+                doc.path.clone(),
+                untitled,
+                doc.content.clone(),
+            ));
+        }
+        if signature == self.backup_signature {
+            return;
+        }
+        match backup::sync(&self.backup_dir, &items) {
+            Ok(()) => self.backup_signature = signature,
+            Err(err) => self.append_log(format!("[backup] 写入缓存失败: {err}")),
+        }
+    }
+
+    /// 启动时把上次没保存的内容读回来。
+    ///
+    /// 未命名文档直接重建标签；真实文件先正常打开，等加载完再把缓存正文盖上去
+    /// （`saved_content` 仍是磁盘内容，所以恢复后依旧显示为"已修改"）。
+    pub fn restore_backups(&mut self, cx: &mut Context<Self>) {
+        let index = backup::read_index(&self.backup_dir);
+        if index.entries.is_empty() {
+            return;
+        }
+        let mut restored = 0usize;
+        let mut files = 0usize;
+        for entry in index.entries {
+            let Some(content) = backup::read_content(&self.backup_dir, &entry.id) else {
+                continue;
+            };
+            if content.is_empty() {
+                continue;
+            }
+            if entry.untitled {
+                let mut id = entry.id.clone();
+                let mut bump = 1;
+                while self.doc_by_id(&id).is_some() {
+                    id = format!("{}-{}", entry.id, bump);
+                    bump += 1;
+                }
+                let doc = EditorDocument {
+                    id: id.clone(),
+                    path: entry.path.clone(),
+                    name: entry.name.clone(),
+                    language: LanguageId::Plaintext,
+                    content,
+                    // saved_content 留空：恢复出来的文档就是"未保存"状态
+                    saved_content: String::new(),
+                    encoding: self.settings.default_encoding,
+                    saved_encoding: Some(self.settings.default_encoding),
+                    line_ending: LineEnding::Lf,
+                    version: 1,
+                    read_only: false,
+                    bookmarks: Vec::new(),
+                    undo_stack: Vec::new(),
+                    redo_stack: Vec::new(),
+                    git_status: None,
+                    large: None,
+                };
+                self.documents.push(doc);
+                self.tree.push(FileTreeNode {
+                    id: format!("node-{id}"),
+                    name: entry.name.clone(),
+                    path: entry.path.clone(),
+                    is_folder: false,
+                    doc_id: Some(id.clone()),
+                    git_status: None,
+                    children: Vec::new(),
+                });
+                self.primary_pane.open_doc(&id);
+                restored += 1;
+            } else if Path::new(&entry.path).is_file() {
+                self.pending_dirty_content
+                    .insert(entry.path.clone(), content);
+                self.open_file_async(entry.path.clone(), cx);
+                files += 1;
+            }
+        }
+        if restored > 0 || files > 0 {
+            self.append_log(format!(
+                "[backup] 已恢复 {} 个未命名文档 / {} 个未保存的文件改动",
+                restored, files
+            ));
+        }
+    }
+
+    /// 当前的更新源配置（设置里的 API 根地址 + 镜像前缀）。
+    pub fn update_config(&self) -> oxide_update::Config {
+        oxide_update::Config {
+            api_base: self.settings.update_api.clone(),
+            mirror: self.settings.update_mirror.clone(),
+        }
+    }
+
+    /// 检查更新：网络请求丢到后台，UI 只负责显示状态。
+    pub fn check_update(&mut self, cx: &mut Context<Self>) {
+        if matches!(
+            self.update_state,
+            UpdateState::Checking | UpdateState::Downloading
+        ) {
+            return;
+        }
+        self.update_state = UpdateState::Checking;
+        self.append_log("[update] 正在检查更新…".to_string());
+        cx.notify();
+
+        let cfg = self.update_config();
+        let task = cx
+            .background_executor()
+            .spawn(async move { oxide_update::latest(&cfg) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                match result {
+                    Ok(release) => {
+                        if oxide_update::is_newer(env!("CARGO_PKG_VERSION"), &release.tag_name) {
+                            match oxide_update::asset_for_current_platform(&release) {
+                                Some(asset) => {
+                                    this.update_state = UpdateState::Available {
+                                        tag: release.tag_name.clone(),
+                                        asset: asset.clone(),
+                                    };
+                                    this.append_log(format!(
+                                        "[update] 发现新版本 {}（{}，{} KB）",
+                                        release.tag_name,
+                                        asset.name,
+                                        asset.size / 1024
+                                    ));
+                                    this.notify_status(
+                                        format!(
+                                            "发现新版本 {}，可在 设置 → 更新 中安装",
+                                            release.tag_name
+                                        ),
+                                        cx,
+                                    );
+                                }
+                                None => {
+                                    this.update_state = UpdateState::Failed(format!(
+                                        "{} 没有当前平台的安装包",
+                                        release.tag_name
+                                    ));
+                                }
+                            }
+                        } else {
+                            this.update_state =
+                                UpdateState::UpToDate(env!("CARGO_PKG_VERSION").to_string());
+                            this.notify_status("已是最新版本", cx);
+                        }
+                    }
+                    Err(err) => {
+                        this.update_state = UpdateState::Failed(err.to_string());
+                        this.append_log(format!("[update] 检查失败: {err}"));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 下载并安装更新，然后重启。
+    ///
+    /// 重启前会把未保存内容写进缓存、会话写盘——更新不该让用户丢东西。
+    pub fn apply_update(&mut self, cx: &mut Context<Self>) {
+        let UpdateState::Available { tag, asset } = self.update_state.clone() else {
+            self.notify_status("没有可安装的更新，先点「检查更新」", cx);
+            return;
+        };
+        if !cfg!(windows) {
+            // macOS/Linux 的发布包是 .tar.gz，当前只实现了 zip 解包；
+            // 与其装到一半失败，不如直接说清楚。
+            self.notify_status("自动更新目前仅支持 Windows，请到 Releases 手动下载", cx);
+            return;
+        }
+        self.update_state = UpdateState::Downloading;
+        self.append_log(format!("[update] 开始下载 {} …", asset.name));
+        self.sync_backups();
+        cx.notify();
+
+        let cfg = self.update_config();
+        let task = cx.background_executor().spawn(async move {
+            let dir = std::env::temp_dir().join("oxide-update");
+            let zip = dir.join("package.zip");
+            oxide_update::download(&cfg, &asset, &zip)?;
+            let exe_name = if cfg!(windows) {
+                "oxide.new.exe"
+            } else {
+                "oxide.new"
+            };
+            let extracted = oxide_update::extract_binary(&zip, &dir.join(exe_name))?;
+            oxide_update::replace_current_exe(&extracted)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                match result {
+                    Ok(new_exe) => {
+                        this.update_state = UpdateState::Ready;
+                        this.append_log(format!(
+                            "[update] 已替换为 {tag}，重启后生效（{}）",
+                            new_exe.display()
+                        ));
+                        // 重启前再存一次：会话 + 未保存内容
+                        this.sync_backups();
+                        let snapshot = this.session_snapshot();
+                        let _ = std::fs::write(&this.session_path, snapshot);
+                        if let Ok(exe) = std::env::current_exe() {
+                            let _ = std::process::Command::new(exe).spawn();
+                        }
+                        cx.quit();
+                    }
+                    Err(err) => {
+                        this.update_state = UpdateState::Failed(err.to_string());
+                        this.append_log(format!("[update] 安装失败: {err}"));
+                        this.notify_status("更新失败，详见输出面板", cx);
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub fn create_blank_file(&mut self) {
@@ -4961,6 +5323,8 @@ impl OxideApp {
                 self.notify_status("已清空最近打开列表", cx);
             }
             "help.shortcuts" => self.shortcuts_open = true,
+            "help.check_update" => self.check_update(cx),
+            "help.apply_update" => self.apply_update(cx),
             "edit.select_next_occurrence" => {
                 if !self.select_next_occurrence() {
                     self.append_log("[editor] 没有可重复选中的词".to_string());

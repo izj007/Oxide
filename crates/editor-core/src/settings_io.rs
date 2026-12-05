@@ -101,6 +101,11 @@ pub fn to_toml(s: &EditorSettings) -> String {
 
     out.push_str("\n[layout]\n");
     out.push_str(&format!("zen_mode = {}\n", s.zen_mode));
+
+    out.push_str("\n[update]\n");
+    out.push_str(&format!("check_on_start = {}\n", s.update_on_start));
+    out.push_str(&format!("api = \"{}\"\n", s.update_api));
+    out.push_str(&format!("mirror = \"{}\"\n", s.update_mirror));
     out
 }
 
@@ -175,6 +180,22 @@ pub fn apply_toml(text: &str, settings: &mut EditorSettings) -> usize {
                 .map(|v| settings.allow_remote_mcp = v)
                 .is_some(),
             ("layout", "zen_mode") => parse_bool(value).map(|v| settings.zen_mode = v).is_some(),
+            ("update", "check_on_start") => parse_bool(value)
+                .map(|v| settings.update_on_start = v)
+                .is_some(),
+            ("update", "api") => {
+                // 空串会退化成"同目录相对路径"，直接忽略
+                if value.is_empty() {
+                    false
+                } else {
+                    settings.update_api = value.to_string();
+                    true
+                }
+            }
+            ("update", "mirror") => {
+                settings.update_mirror = value.to_string();
+                true
+            }
             _ => false,
         };
         if ok {

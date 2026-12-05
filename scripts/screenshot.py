@@ -124,7 +124,7 @@ def write_png(path: str, width: int, height: int, bgra: bytes) -> None:
         fh.write(png)
 
 
-def capture(hwnd: int, path: str) -> tuple[int, int]:
+def capture(hwnd: int, path: str, method: str = "screen") -> tuple[int, int]:
     user32.ShowWindow(hwnd, SW_RESTORE)
     user32.SetForegroundWindow(hwnd)
     time.sleep(0.8)
@@ -147,7 +147,12 @@ def capture(hwnd: int, path: str) -> tuple[int, int]:
     bitmap = gdi32.CreateCompatibleBitmap(screen_dc, width, height)
     gdi32.SelectObject(mem_dc, bitmap)
     try:
-        if not gdi32.BitBlt(
+        if method == "print":
+            # PW_RENDERFULLCONTENT：让窗口自己画一遍，被别的窗口挡住也能拿到内容。
+            # GPUI 走 DirectComposition，只有这个标志有效果（0 会得到黑图）。
+            if not user32.PrintWindow(hwnd, mem_dc, 2):
+                raise SystemExit("PrintWindow 失败")
+        elif not gdi32.BitBlt(
             mem_dc, 0, 0, width, height, screen_dc, origin.x, origin.y, SRCCOPY
         ):
             raise SystemExit("BitBlt 失败（窗口可能被遮挡或已最小化）")
@@ -180,13 +185,19 @@ def main() -> int:
     parser.add_argument("--title", help="窗口标题子串，例如 Oxide")
     parser.add_argument("--pid", type=int, help="进程 id")
     parser.add_argument("--out", required=True, help="输出 PNG 路径")
+    parser.add_argument(
+        "--method",
+        choices=["screen", "print"],
+        default="screen",
+        help="screen=抓屏幕区域（默认）；print=让窗口自己渲染，适合被遮挡时",
+    )
     args = parser.parse_args()
 
     if not args.title and not args.pid:
         parser.error("--title 和 --pid 至少给一个")
 
     hwnd = find_window(args.title, args.pid)
-    width, height = capture(hwnd, args.out)
+    width, height = capture(hwnd, args.out, args.method)
     print(f"saved {args.out} ({width}x{height})")
     return 0
 
