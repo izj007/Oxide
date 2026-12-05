@@ -316,11 +316,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let zip_path = dir.join("pkg.zip");
 
+        // 包里文件名的平台差异：Windows 是 oxide.exe，其它平台是 oxide
+        let wanted = if cfg!(windows) { "oxide.exe" } else { "oxide" };
         {
             let file = File::create(&zip_path).unwrap();
             let mut writer = zip::ZipWriter::new(file);
             writer
-                .start_file("Oxide/oxide.exe", SimpleFileOptions::default())
+                .start_file(format!("Oxide/{wanted}"), SimpleFileOptions::default())
                 .unwrap();
             writer.write_all(b"binary-bytes").unwrap();
             writer.finish().unwrap();
@@ -330,6 +332,19 @@ mod tests {
         let path = extract_binary(&zip_path, &out).expect("应当能解出可执行文件");
         let content = std::fs::read(&path).unwrap();
         assert_eq!(content, b"binary-bytes");
+
+        // 名字不匹配时要明确报错，而不是悄悄解出别的东西
+        let other = dir.join("other.zip");
+        {
+            let file = File::create(&other).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            writer
+                .start_file("Oxide/readme.txt", SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(b"nope").unwrap();
+            writer.finish().unwrap();
+        }
+        assert!(extract_binary(&other, &dir.join("none")).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
