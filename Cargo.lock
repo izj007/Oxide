@@ -4894,7 +4894,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-ai-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "oxide-core",
  "serde",
@@ -4903,7 +4903,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "memchr",
  "memmap2",
@@ -4916,7 +4916,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "embed-resource",
  "gpui-kit",
@@ -4939,7 +4939,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-fs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "encoding_rs",
  "oxide-core",
@@ -4948,14 +4948,14 @@ dependencies = [
 
 [[package]]
 name = "oxide-lsp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "oxide-markdown"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "oxide-core",
  "regex",
@@ -4964,7 +4964,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rquickjs",
  "serde",
@@ -4974,7 +4974,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-search"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ignore",
  "oxide-core",
@@ -4984,7 +4984,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-syntax"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "oxide-core",
  "tree-sitter",
@@ -4995,7 +4995,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-terminal"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "unicode-width",
  "vte",
@@ -5004,14 +5004,14 @@ dependencies = [
 
 [[package]]
 name = "oxide-theme"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "oxide-update"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
