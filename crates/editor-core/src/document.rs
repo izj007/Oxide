@@ -497,7 +497,7 @@ impl Default for EditorSettings {
             line_height: 1.55,
             tab_size: 4,
             insert_spaces: true,
-            word_wrap: false,
+            word_wrap: true,
             minimap: false,
             line_numbers: true,
             indent_guides: true,

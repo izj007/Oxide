@@ -324,7 +324,6 @@ impl EntityInputHandler for OxideApp {
             .nth(pos.line.saturating_sub(1))
             .unwrap_or("")
             .to_string();
-        let prefix: String = line_text.chars().take(pos.col.saturating_sub(1)).collect();
 
         let row_h = (self.settings.font_size as f32) * self.settings.line_height;
         let handle = match self.focused_pane {
@@ -333,6 +332,30 @@ impl EntityInputHandler for OxideApp {
         };
         let viewport = handle.bounds();
         let offset_y = f32::from(handle.offset().y);
+
+        // 换行时：候选框要贴在这一段上，前缀只取段内的字
+        let (row_index, seg_start) = match self
+            .active_doc()
+            .filter(|doc| self.settings.word_wrap && !doc.is_large())
+            .map(|doc| {
+                let cols = self.wrap_cols(f32::from(viewport.size.width));
+                (doc, cols)
+            })
+            .filter(|(_, cols)| *cols > 0)
+            .map(|(doc, cols)| {
+                let layout = self.wrap_layout(doc, cols);
+                let index =
+                    layout.row_index_for(pos.line.saturating_sub(1), pos.col.saturating_sub(1));
+                (index, layout.rows[index].start)
+            }) {
+            Some((index, start)) => (index, start),
+            None => (pos.line.saturating_sub(1), 0),
+        };
+        let prefix: String = line_text
+            .chars()
+            .skip(seg_start)
+            .take(pos.col.saturating_sub(1).saturating_sub(seg_start))
+            .collect();
 
         let font = gpui_kit::font(crate::fonts::mono());
         let run = gpui_kit::TextRun {
@@ -361,7 +384,7 @@ impl EntityInputHandler for OxideApp {
             + width;
         let y = f32::from(viewport.top())
             + crate::ui::editor_area::PAD_TOP
-            + (pos.line.saturating_sub(1) as f32) * row_h
+            + row_index as f32 * row_h
             + offset_y;
         Some(Bounds::new(
             Point::new(px(x), px(y)),
@@ -380,6 +403,15 @@ impl EntityInputHandler for OxideApp {
             oxide_core::PaneId::Primary => &self.editor_scroll_primary,
             oxide_core::PaneId::Secondary => &self.editor_scroll_secondary,
         };
+        let layout = self
+            .active_doc()
+            .filter(|doc| self.settings.word_wrap && !doc.is_large())
+            .map(|doc| {
+                let cols = self.wrap_cols(f32::from(handle.bounds().size.width));
+                (doc, cols)
+            })
+            .filter(|(_, cols)| *cols > 0)
+            .map(|(doc, cols)| self.wrap_layout(doc, cols));
         let pos = crate::ui::editor_area::caret_from_point_for_ime(
             &content,
             self.settings.font_size as f32,
@@ -387,6 +419,8 @@ impl EntityInputHandler for OxideApp {
             window,
             handle.bounds(),
             -f32::from(handle.offset().y),
+            f32::from(handle.offset().x),
+            layout.as_deref(),
             point,
         );
         Some(pos_to_utf16(&content, pos))

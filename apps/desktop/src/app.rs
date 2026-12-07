@@ -270,7 +270,11 @@ pub fn read_recent(path: &Path) -> Vec<String> {
 /// 改名成 Oxide 之前的老路径（`%APPDATA%\LightEditor\light-editor.toml`）在首次启动时
 /// 自动复制过来，老用户不用重新配置。抽成函数是因为无界面入口（`--plugin-test`）也要用同一套路径。
 pub fn default_settings_path() -> PathBuf {
-    if let Some(custom) = std::env::var_os("LIGHT_EDITOR_CONFIG") {
+    // 新名字优先；改名前的 LIGHT_EDITOR_CONFIG 继续认，老脚本不用改。
+    // （之前只有 new() 里读了 OXIDE_CONFIG，路径解析这里漏了，导致指定了配置目录也不生效）
+    if let Some(custom) =
+        std::env::var_os("OXIDE_CONFIG").or_else(|| std::env::var_os("LIGHT_EDITOR_CONFIG"))
+    {
         return PathBuf::from(custom);
     }
     // 开发时仓库根就有一份配置，优先用它（改名后文件名是 oxide.toml，老文件也认）
@@ -365,6 +369,15 @@ pub struct CompletionPopup {
 pub struct GitDiffView {
     pub title: String,
     pub rows: Vec<(char, String)>,
+}
+
+/// 一份视觉行布局缓存。
+pub struct WrapCache {
+    /// 文档版本：内容一变就失效
+    version: u64,
+    /// 计算时用的列数：窗口宽度或字号一变就失效
+    cols: usize,
+    layout: std::rc::Rc<crate::ui::wrap::WrapLayout>,
 }
 
 /// 自动更新的状态机。
@@ -805,6 +818,8 @@ pub struct OxideApp {
     pub update_mirror_input: Entity<InputState>,
     /// 上次写缓存时的内容签名，用来避免每帧都重写文件。
     pub backup_signature: String,
+    /// 自动换行的视觉行布局缓存（按文档 + 版本 + 列数失效）。
+    pub wrap_cache: std::cell::RefCell<std::collections::HashMap<String, WrapCache>>,
     /// 恢复"有未保存改动的真实文件"时，等文件加载完再覆盖正文。
     pub pending_dirty_content: std::collections::HashMap<String, String>,
 
@@ -1339,6 +1354,7 @@ impl OxideApp {
             update_api_input,
             update_mirror_input,
             backup_signature: String::new(),
+            wrap_cache: std::cell::RefCell::new(std::collections::HashMap::new()),
             pending_dirty_content: std::collections::HashMap::new(),
             hex: None,
             hex_scroll: ScrollHandle::new(),
@@ -4134,6 +4150,47 @@ impl OxideApp {
         }
     }
 
+    /// 一屏正文能放多少列（换行用）。留一格给右侧滚动条，免得折行正好压到它下面。
+    pub fn wrap_cols(&self, viewport_width: f32) -> usize {
+        let usable = viewport_width
+            - crate::ui::editor_area::GUTTER_W
+            - crate::ui::editor_area::ROW_PAD_X
+            - 14.0;
+        if usable <= 0.0 {
+            return 0;
+        }
+        let cell = crate::fonts::cell_width(self.settings.font_size as f32);
+        ((usable / cell).floor() as usize).max(8)
+    }
+
+    /// 取（必要时重建）某文档的视觉行布局。
+    ///
+    /// 缓存键是「文档 + 版本 + 列数」：打字会让版本加一，拉窗口会让列数变，
+    /// 两者都没变时直接复用，不用每帧重扫全文。
+    pub fn wrap_layout(
+        &self,
+        doc: &EditorDocument,
+        cols: usize,
+    ) -> std::rc::Rc<crate::ui::wrap::WrapLayout> {
+        let mut cache = self.wrap_cache.borrow_mut();
+        if let Some(entry) = cache.get(&doc.id)
+            && entry.version == doc.version
+            && entry.cols == cols
+        {
+            return entry.layout.clone();
+        }
+        let layout = std::rc::Rc::new(crate::ui::wrap::layout_text(&doc.content, cols));
+        cache.insert(
+            doc.id.clone(),
+            WrapCache {
+                version: doc.version,
+                cols,
+                layout: layout.clone(),
+            },
+        );
+        layout
+    }
+
     /// 当前的更新源配置（设置里的 API 根地址 + 镜像前缀）。
     pub fn update_config(&self) -> oxide_update::Config {
         oxide_update::Config {
@@ -5568,7 +5625,15 @@ impl OxideApp {
             "view.toggle_whitespace" => {
                 self.settings.show_whitespace = !self.settings.show_whitespace
             }
-            "view.toggle_word_wrap" => self.settings.word_wrap = !self.settings.word_wrap,
+            "view.toggle_word_wrap" => {
+                self.settings.word_wrap = !self.settings.word_wrap;
+                // 切换布局后横向偏移没意义了，重置回左端
+                let handle = match self.focused_pane {
+                    PaneId::Primary => &self.editor_scroll_primary,
+                    PaneId::Secondary => &self.editor_scroll_secondary,
+                };
+                handle.set_offset(gpui_kit::point(gpui_kit::px(0.), handle.offset().y));
+            }
             "view.zoom_in" => self.settings.font_size = (self.settings.font_size + 1).min(24),
             "view.zoom_out" => {
                 self.settings.font_size = self.settings.font_size.saturating_sub(1).max(11)
@@ -6809,6 +6874,9 @@ impl OxideApp {
     }
 
     /// 让当前光标行保持可见：滚动位置按行高直接换算，避免大文件下逐元素测量。
+    ///
+    /// 开了自动换行后"行"是视觉行：一个逻辑行可能占好几行，
+    /// 所以先把 (行, 列) 换算成视觉行下标，再按行高算像素位置。
     pub fn ensure_cursor_visible(&self) {
         let row_h = (self.settings.font_size as f32) * self.settings.line_height;
         let handle = match self.focused_pane {
@@ -6819,8 +6887,22 @@ impl OxideApp {
         if viewport <= 0.0 {
             return;
         }
-        let line = self.active_pane().cursor_line.max(1) as f32;
-        let row_top = (line - 1.0) * row_h;
+        let pane = self.active_pane();
+        let line = pane.cursor_line.max(1);
+        let col = pane.cursor_col.max(1);
+        let first_row = self
+            .active_doc()
+            .filter(|doc| self.settings.word_wrap && !doc.is_large())
+            .map(|doc| {
+                let cols = self.wrap_cols(f32::from(handle.bounds().size.width));
+                if cols == 0 {
+                    line - 1
+                } else {
+                    self.wrap_layout(doc, cols).row_index_for(line - 1, col - 1)
+                }
+            })
+            .unwrap_or(line - 1);
+        let row_top = first_row as f32 * row_h;
         let row_bottom = row_top + row_h;
         let offset = -f32::from(handle.offset().y);
         let next = if row_top < offset {

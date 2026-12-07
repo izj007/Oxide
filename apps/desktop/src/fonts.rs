@@ -28,9 +28,46 @@ const FALLBACK: &str = "monospace";
 
 static MONO: OnceLock<&'static str> = OnceLock::new();
 
+/// 14px 下一个字符的推进宽度（等宽字体所有 ASCII 都一样）。
+/// 换行要按"一屏多少列"切，而 render 里拿不到窗口，只能量一次、按字号线性缩放。
+static CELL_AT_14: OnceLock<f32> = OnceLock::new();
+
+const CELL_PROBE_SIZE: f32 = 14.0;
+
 /// 启动时调用一次（拿到窗口就能问字体表）。重复调用无副作用。
 pub fn init(window: &gpui_kit::Window) {
-    MONO.get_or_init(|| resolve(window));
+    let family = MONO.get_or_init(|| resolve(window));
+    CELL_AT_14.get_or_init(|| measure_cell(window, family));
+}
+
+fn measure_cell(window: &gpui_kit::Window, family: &str) -> f32 {
+    let run = gpui_kit::TextRun {
+        len: 10,
+        font: gpui_kit::font(family),
+        color: gpui_kit::Hsla::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let layout = window.text_system().layout_line(
+        "0000000000".to_string(),
+        gpui_kit::px(CELL_PROBE_SIZE),
+        &[run],
+        None,
+    );
+    let width = f32::from(layout.width) / 10.0;
+    if width.is_finite() && width > 1.0 {
+        width
+    } else {
+        // 量不出来就按等宽字体常见的 0.6em 估
+        CELL_PROBE_SIZE * 0.6
+    }
+}
+
+/// 当前字号下一个字符占的像素宽度。
+pub fn cell_width(font_size: f32) -> f32 {
+    let base = CELL_AT_14.get().copied().unwrap_or(CELL_PROBE_SIZE * 0.6);
+    (base * font_size / CELL_PROBE_SIZE).max(1.0)
 }
 
 fn resolve(window: &gpui_kit::Window) -> &'static str {

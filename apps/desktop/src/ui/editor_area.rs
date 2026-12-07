@@ -3,6 +3,7 @@ use crate::icons::{LeIcon, render_icon};
 use crate::theme_ext::color;
 use crate::ui::markdown_preview::render_markdown_preview;
 use crate::ui::settings_view::render_settings_view;
+use crate::ui::wrap;
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -17,13 +18,16 @@ use oxide_search::find_matches_in_text;
 use oxide_syntax::SyntaxTokenKind;
 
 /// 计算当前需要绘制的行窗口（虚拟化）：大文件只画可视区域附近的几十行。
-fn visible_line_window(
+///
+/// 单位是**视觉行**——开了自动换行之后一个逻辑行可能占好几行，
+/// 滚动位置、行高、内边距全部按视觉行算，逻辑行只在取文本和显示行号时才出现。
+fn visible_row_window(
     handle: &gpui_kit::ScrollHandle,
     row_h: f32,
-    total_lines: usize,
+    total_rows: usize,
 ) -> (usize, usize) {
-    if total_lines <= 400 {
-        return (0, total_lines);
+    if total_rows <= 400 {
+        return (0, total_rows);
     }
     let row_h = row_h.max(1.0);
     let viewport = f32::from(handle.bounds().size.height);
@@ -35,9 +39,62 @@ fn visible_line_window(
     };
     let offset = -f32::from(handle.offset().y);
     let first = ((offset / row_h).floor() as isize - 8).max(0) as usize;
-    let first = first.min(total_lines.saturating_sub(1));
-    let count = ((viewport / row_h).ceil() as usize + 16).min(total_lines - first);
+    let first = first.min(total_rows.saturating_sub(1));
+    let count = ((viewport / row_h).ceil() as usize + 16).min(total_rows - first);
     (first, count)
+}
+
+/// 拖着选区拖到视口上下边界之外时，一次该滚多少像素。
+///
+/// 越界越远滚得越快（最多 5 行），让"拖着不放"能快速跨过一屏；
+/// 在视口内返回 0。抽成纯函数是为了能单测——GUI 里的事件注入在沙箱里不可靠。
+pub fn drag_scroll_step(pointer_y: f32, top: f32, bottom: f32, row_h: f32) -> f32 {
+    let row_h = row_h.max(1.0);
+    if pointer_y < top {
+        -((top - pointer_y) / row_h).clamp(1.0, 5.0) * row_h
+    } else if pointer_y > bottom {
+        ((pointer_y - bottom) / row_h).clamp(1.0, 5.0) * row_h
+    } else {
+        0.0
+    }
+}
+
+/// 把目标偏移夹到 `[0, 内容高 - 视口高]`。
+pub fn clamp_scroll_offset(current: f32, step: f32, content_h: f32, viewport_h: f32) -> f32 {
+    let max_offset = (content_h - viewport_h).max(0.0);
+    (current + step).clamp(0.0, max_offset)
+}
+
+/// 按字符区间切一段 token。渲染只画 token 里的字，所以切完还要把区间外的丢掉。
+fn slice_tokens(
+    toks: &[oxide_syntax::SyntaxToken],
+    start: usize,
+    end: usize,
+) -> Vec<oxide_syntax::SyntaxToken> {
+    let mut out = Vec::new();
+    let mut cursor = 0usize;
+    for tok in toks {
+        let len = tok.text.chars().count();
+        let from = cursor.max(start);
+        let to = (cursor + len).min(end);
+        if from < to {
+            let text: String = tok
+                .text
+                .chars()
+                .skip(from - cursor)
+                .take(to - from)
+                .collect();
+            out.push(oxide_syntax::SyntaxToken {
+                text,
+                kind: tok.kind,
+            });
+        }
+        cursor += len;
+        if cursor >= end {
+            break;
+        }
+    }
+    out
 }
 
 /// 渲染几何：行号槽宽度、行内左内边距、正文顶部内边距。
@@ -192,11 +249,20 @@ pub fn caret_from_point(
     window: &gpui_kit::Window,
     viewport: gpui_kit::Bounds<gpui_kit::Pixels>,
     scroll_offset_y: f32,
+    scroll_offset_x: f32,
+    layout: Option<&wrap::WrapLayout>,
     pos: gpui_kit::Point<gpui_kit::Pixels>,
 ) -> oxide_core::TextPos {
-    let total = doc.line_count().max(1);
-    caret_from_point_texts(
+    let total = layout.map_or_else(|| doc.line_count().max(1), |l| l.total_rows().max(1));
+    caret_from_point_segments(
         total,
+        |idx| {
+            // 没换行时"视觉行 == 逻辑行"；换行时查表拿到 (逻辑行, 段起, 段止)
+            layout
+                .and_then(|l| l.rows.get(idx))
+                .map(|r| (r.line, r.start, r.end))
+                .unwrap_or((idx, 0, usize::MAX))
+        },
         |idx| {
             if doc.is_large() {
                 doc.large_lines(idx, 1)
@@ -212,31 +278,50 @@ pub fn caret_from_point(
         window,
         viewport,
         scroll_offset_y,
+        scroll_offset_x,
         pos,
     )
 }
 
-/// 与 [`caret_from_point`] 相同，但行文本由调用方提供（IME 只需要纯文本）。
-pub fn caret_from_point_texts(
-    total_lines: usize,
+/// 按**视觉行**命中：`row_at` 把视觉行下标换成 (逻辑行, 段起字符, 段止字符)。
+///
+/// 自动换行时一个逻辑行会占很多视觉行，点击必须先定位到"哪一段"，
+/// 再在段内做最近字符边界的吸附，最后的列号要加上段起点。
+pub fn caret_from_point_segments(
+    total_rows: usize,
+    row_at: impl Fn(usize) -> (usize, usize, usize),
     line_at: impl Fn(usize) -> String,
     font_size: f32,
     line_height: f32,
     window: &gpui_kit::Window,
     viewport: gpui_kit::Bounds<gpui_kit::Pixels>,
     scroll_offset_y: f32,
+    scroll_offset_x: f32,
     pos: gpui_kit::Point<gpui_kit::Pixels>,
 ) -> oxide_core::TextPos {
     let row_h = (font_size * line_height).max(1.0);
-    let content_y = f32::from(pos.y) - f32::from(viewport.top()) - scroll_offset_y - PAD_TOP;
-    let total = total_lines.max(1);
+    // scroll_offset_y 是"内容往上滚了多少"（= -offset.y，正数）。
+    // 之前这里是减号，滚动之后点哪儿都算成第 1 行 —— 纵向选择直接失效。
+    let content_y = f32::from(pos.y) - f32::from(viewport.top()) + scroll_offset_y - PAD_TOP;
+    let total = total_rows.max(1);
     let idx = ((content_y / row_h).floor().max(0.0) as usize).min(total - 1);
 
-    let text = line_at(idx);
+    let (line_idx, seg_start, seg_end) = row_at(idx);
+    let full = line_at(line_idx);
+    let line_len = full.chars().count();
+    let start = seg_start.min(line_len);
+    let end = if seg_end == usize::MAX {
+        line_len
+    } else {
+        seg_end.min(line_len)
+    };
+    let text: String = full.chars().skip(start).take(end - start).collect();
 
-    let local_x = f32::from(pos.x) - f32::from(viewport.left()) - ROW_PAD_X - GUTTER_W;
+    // 关掉换行时内容可以横向滚动，屏幕上的字比"内容坐标"左移了 -offset.x
+    let local_x =
+        f32::from(pos.x) - f32::from(viewport.left()) - ROW_PAD_X - GUTTER_W - scroll_offset_x;
     if local_x <= 0.0 || text.is_empty() {
-        return oxide_core::TextPos::new(idx + 1, 1);
+        return oxide_core::TextPos::new(line_idx + 1, start + 1);
     }
 
     let font = gpui_kit::font(crate::fonts::mono());
@@ -267,7 +352,7 @@ pub fn caret_from_point_texts(
         best_byte = text.len();
     }
 
-    let col = text[..best_byte].chars().count() + 1;
+    let col = start + text[..best_byte].chars().count() + 1;
     trace_click(&format!(
         "hit font={} pos=({:.1},{:.1}) viewport=({:.1},{:.1}) scroll_y={:.1} row_h={:.1} line={} local_x={:.2} width={:.2} x_first={:.2} x_second={:.2} best_byte={} col={}",
         crate::fonts::mono(),
@@ -277,7 +362,7 @@ pub fn caret_from_point_texts(
         f32::from(viewport.top()),
         scroll_offset_y,
         row_h,
-        idx + 1,
+        line_idx + 1,
         local_x,
         f32::from(layout.width),
         text.char_indices()
@@ -291,7 +376,7 @@ pub fn caret_from_point_texts(
         best_byte,
         col
     ));
-    oxide_core::TextPos::new(idx + 1, col)
+    oxide_core::TextPos::new(line_idx + 1, col)
 }
 
 fn render_source_canvas(
@@ -310,19 +395,57 @@ fn render_source_canvas(
     };
     let row_h = (app.settings.font_size as f32) * app.settings.line_height;
     let total_lines = doc.line_count();
-    let (first_line, visible_count) = visible_line_window(scroll_handle, row_h, total_lines);
 
-    // 大文件映射视图按需取可视窗口；普通文档同样是切片，避免一次生成上万个元素。
-    let rows: Vec<(usize, String)> = if doc.is_large() {
-        doc.large_lines(first_line, visible_count)
+    // 自动换行：大文件映射视图不参与（全文扫描代价太高，一行一段按需取窗口）
+    let wrap_cols = if app.settings.word_wrap && !doc.is_large() {
+        app.wrap_cols(f32::from(scroll_handle.bounds().size.width))
+    } else {
+        0
+    };
+    let wrap_layout = (wrap_cols > 0).then(|| app.wrap_layout(doc, wrap_cols));
+    let total_rows = wrap_layout.as_ref().map_or(total_lines, |l| l.total_rows());
+    let (first_row, visible_rows) = visible_row_window(scroll_handle, row_h, total_rows);
+
+    // 本帧要画的视觉行：换行时来自布局，否则一行一段（end = MAX 表示整行）
+    let rows: Vec<wrap::Row> = match &wrap_layout {
+        Some(layout) => layout
+            .rows
+            .iter()
+            .skip(first_row)
+            .take(visible_rows)
+            .copied()
+            .collect(),
+        None => (first_row..(first_row + visible_rows).min(total_lines))
+            .map(|idx| wrap::Row {
+                line: idx,
+                start: 0,
+                end: usize::MAX,
+            })
+            .collect(),
+    };
+
+    // 只取本帧真正要用到的逻辑行文本（大文件走映射视图的按需读取）
+    let first_needed = rows.first().map_or(0, |r| r.line);
+    let last_needed = rows.last().map_or(first_needed, |r| r.line);
+    let needed = last_needed + 1 - first_needed;
+    let line_texts: Vec<String> = if doc.is_large() {
+        doc.large_lines(first_needed, needed)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect()
     } else {
         doc.content
             .split('\n')
-            .enumerate()
-            .skip(first_line)
-            .take(visible_count)
-            .map(|(idx, line)| (idx, line.to_string()))
+            .skip(first_needed)
+            .take(needed)
+            .map(|line| line.to_string())
             .collect()
+    };
+    let line_text = |line: usize| -> &str {
+        line_texts
+            .get(line.saturating_sub(first_needed))
+            .map(|text| text.as_str())
+            .unwrap_or("")
     };
 
     let mark_rules = app.mark_rules_by_doc.get(&doc.id);
@@ -346,8 +469,8 @@ fn render_source_canvas(
         }
     }
 
-    let padded_top = first_line as f32 * row_h;
-    let padded_bottom = (total_lines.saturating_sub(first_line + rows.len())) as f32 * row_h;
+    let padded_top = first_row as f32 * row_h;
+    let padded_bottom = (total_rows.saturating_sub(first_row + rows.len())) as f32 * row_h;
     let caret_active = is_focused && !doc.read_only;
     let caret_color = color(p.accent);
     let sel_color = color(p.bg_selection);
@@ -359,6 +482,16 @@ fn render_source_canvas(
 
     let font_size = app.settings.font_size as f32;
     let line_height = app.settings.line_height;
+
+    // 关掉换行时长行会被裁掉，需要横向滚动：撑开内容宽度并让容器可横向滚。
+    // max_cols 来自同一份布局（cols=0 表示不折行，只统计列数），按版本缓存。
+    let horizontal = wrap_cols == 0 && !doc.is_large();
+    let content_width = if horizontal {
+        let metrics = app.wrap_layout(doc, 0);
+        ROW_PAD_X + GUTTER_W + metrics.max_cols as f32 * crate::fonts::cell_width(font_size) + 16.0
+    } else {
+        0.0
+    };
     let handle_down = scroll_handle.clone();
     let handle_move = scroll_handle.clone();
     let handle_right = scroll_handle.clone();
@@ -376,8 +509,12 @@ fn render_source_canvas(
             div()
                 .id(SharedString::from(format!("code-scroll-{pane_id:?}")))
                 .flex_1()
+                // min_w_0 不能少：flex 项的自动最小尺寸是内容宽度，缺了它内容会把容器撑大，
+                // 而换行宽度又是从容器宽度算的 —— 就变成"越撑越宽/越挤越窄"的自反馈。
+                .min_w_0()
                 .min_h_0()
                 .overflow_y_scroll()
+                .when(horizontal, |el| el.overflow_x_scroll())
                 .track_scroll(scroll_handle)
                 .pt(px(PAD_TOP))
                 .font_family(crate::fonts::mono())
@@ -387,15 +524,26 @@ fn render_source_canvas(
                     gpui_kit::MouseButton::Left,
                     cx.listener(move |this, event: &gpui_kit::MouseDownEvent, window, cx| {
                         let caret = match this.doc_by_id(&doc_down) {
-                            Some(d) => caret_from_point(
-                                d,
-                                font_size,
-                                line_height,
-                                window,
-                                handle_down.bounds(),
-                                -f32::from(handle_down.offset().y),
-                                event.position,
-                            ),
+                            Some(d) => {
+                                // 换行布局：视口宽度决定一屏能放多少列
+                                let cols = if this.settings.word_wrap && !d.is_large() {
+                                    this.wrap_cols(f32::from(handle_down.bounds().size.width))
+                                } else {
+                                    0
+                                };
+                                let layout = (cols > 0).then(|| this.wrap_layout(d, cols));
+                                caret_from_point(
+                                    d,
+                                    font_size,
+                                    line_height,
+                                    window,
+                                    handle_down.bounds(),
+                                    -f32::from(handle_down.offset().y),
+                                    f32::from(handle_down.offset().x),
+                                    layout.as_deref(),
+                                    event.position,
+                                )
+                            }
                             None => return,
                         };
                         this.focused_pane = pane_id;
@@ -452,16 +600,70 @@ fn render_source_canvas(
                             cx.notify();
                             return;
                         }
+                        // 拖出视口上下边界就自动滚动：否则拖到窗口外也选不到后面的内容
+                        // （之前光标会被夹在最后一行，`ensure_cursor_visible` 认为它可见，于是永远不滚）。
+                        let bounds = handle_move.bounds();
+                        let viewport_h = f32::from(bounds.size.height);
+                        let pointer_y = f32::from(event.position.y);
+                        let overshoot = if pointer_y < f32::from(bounds.top()) {
+                            f32::from(bounds.top()) - pointer_y
+                        } else if pointer_y > f32::from(bounds.bottom()) {
+                            pointer_y - f32::from(bounds.bottom())
+                        } else {
+                            0.0
+                        };
+                        if overshoot > 0.0 && viewport_h > 1.0 {
+                            let step = drag_scroll_step(
+                                pointer_y,
+                                f32::from(bounds.top()),
+                                f32::from(bounds.bottom()),
+                                row_h,
+                            );
+                            let current = -f32::from(handle_move.offset().y);
+                            // 内容总高按视觉行算：换行之后行数比逻辑行多
+                            let total_rows = this
+                                .doc_by_id(&doc_move)
+                                .map(|d| {
+                                    if this.settings.word_wrap && !d.is_large() {
+                                        let cols = this.wrap_cols(f32::from(bounds.size.width));
+                                        if cols > 0 {
+                                            return this.wrap_layout(d, cols).total_rows();
+                                        }
+                                    }
+                                    d.line_count()
+                                })
+                                .unwrap_or(0);
+                            let next = clamp_scroll_offset(
+                                current,
+                                step,
+                                total_rows as f32 * row_h,
+                                viewport_h,
+                            );
+                            if (next - current).abs() > 0.01 {
+                                handle_move.set_offset(gpui_kit::point(px(0.), px(-next)));
+                            }
+                        }
                         let caret = match this.doc_by_id(&doc_move) {
-                            Some(d) => caret_from_point(
-                                d,
-                                font_size,
-                                line_height,
-                                window,
-                                handle_move.bounds(),
-                                -f32::from(handle_move.offset().y),
-                                event.position,
-                            ),
+                            Some(d) => {
+                                // 换行布局：视口宽度决定一屏能放多少列
+                                let cols = if this.settings.word_wrap && !d.is_large() {
+                                    this.wrap_cols(f32::from(handle_move.bounds().size.width))
+                                } else {
+                                    0
+                                };
+                                let layout = (cols > 0).then(|| this.wrap_layout(d, cols));
+                                caret_from_point(
+                                    d,
+                                    font_size,
+                                    line_height,
+                                    window,
+                                    handle_move.bounds(),
+                                    -f32::from(handle_move.offset().y),
+                                    f32::from(handle_move.offset().x),
+                                    layout.as_deref(),
+                                    event.position,
+                                )
+                            }
                             None => return,
                         };
                         this.extend_selection(caret);
@@ -487,6 +689,12 @@ fn render_source_canvas(
                         if !this.has_selection()
                             && let Some(d) = this.doc_by_id(&doc_right)
                         {
+                            let cols = if this.settings.word_wrap && !d.is_large() {
+                                this.wrap_cols(f32::from(handle_right.bounds().size.width))
+                            } else {
+                                0
+                            };
+                            let layout = (cols > 0).then(|| this.wrap_layout(d, cols));
                             let caret = caret_from_point(
                                 d,
                                 font_size,
@@ -494,6 +702,8 @@ fn render_source_canvas(
                                 window,
                                 handle_right.bounds(),
                                 -f32::from(handle_right.offset().y),
+                                f32::from(handle_right.offset().x),
+                                layout.as_deref(),
                                 event.position,
                             );
                             this.clear_selection();
@@ -511,8 +721,27 @@ fn render_source_canvas(
                 .when(padded_top > 0.0, |el| {
                     el.child(div().h(px(padded_top)).flex_none())
                 })
-                .children(rows.into_iter().map(|(idx, line_str)| {
-                    let ln = idx + 1;
+                .children(rows.into_iter().enumerate().map(|(offset, row)| {
+                    let ln = row.line + 1;
+                    let row_index = first_row + offset;
+                    // 行号钉在左边。横向滚动时还要把行号槽向左扩到 x=0，
+                    // 否则滚过去的文字会从槽左边 8px 的缝里露出来。
+                    let (gutter_left, gutter_w) = if horizontal {
+                        (-f32::from(scroll_handle.offset().x), GUTTER_W + ROW_PAD_X)
+                    } else {
+                        (ROW_PAD_X, GUTTER_W)
+                    };
+                    let text = line_text(row.line);
+                    let line_len = text.chars().count();
+                    // 换行段的字符区间；不换行时 end == usize::MAX 表示整行
+                    let start = row.start.min(line_len);
+                    let end = if row.end == usize::MAX {
+                        line_len
+                    } else {
+                        row.end.min(line_len)
+                    };
+                    // 行号只画在该逻辑行的第一段上
+                    let first_segment = start == 0;
                     let is_cur_line = pane.cursor_line == ln;
                     let is_bookmarked = doc.bookmarks.contains(&ln);
                     let mark_bg =
@@ -527,24 +756,56 @@ fn render_source_canvas(
                             });
                     let did_bm = doc_id.clone();
                     let display_line = if app.settings.show_whitespace {
-                        format!("{}↵", line_str.replace(' ', "·").replace('\t', "⇥"))
+                        format!("{}↵", text.replace(' ', "·").replace('\t', "⇥"))
                     } else {
-                        line_str
+                        text.to_string()
                     };
-                    let toks = app.line_tokens(&doc.id, ln, &display_line, doc.language);
+                    // 整行的 token 按字符区间切片：语法着色仍然按整行判定，折行不会把字符串截断成两种颜色
+                    let toks = slice_tokens(
+                        &app.line_tokens(&doc.id, ln, &display_line, doc.language),
+                        start,
+                        end,
+                    );
+                    let mut toks = toks;
+                    // 空白标记的 ↵ 只补在整行最后一段
+                    if app.settings.show_whitespace && end == line_len {
+                        toks.push(oxide_syntax::SyntaxToken {
+                            text: "↵".to_string(),
+                            kind: SyntaxTokenKind::Plain,
+                        });
+                    }
+
                     let mut carets: Vec<usize> = Vec::new();
                     if caret_active && is_cur_line {
-                        carets.push(pane.cursor_col.saturating_sub(1));
+                        let caret_col = pane.cursor_col.saturating_sub(1);
+                        // 折行点上的光标归到下一段开头，避免两段各画一根
+                        if caret_col >= start
+                            && (caret_col < end || (caret_col == end && end == line_len))
+                        {
+                            carets.push(caret_col - start);
+                        }
                     }
                     let mut sels: Vec<(usize, usize)> = Vec::new();
-                    // 本行与选区的交集（0 起始字符区间，右端开区间）
+                    // 本段与选区的交集（段内 0 基字符区间，右端开区间）
                     if let Some((a, b)) = selection
                         && ln >= a.line
                         && ln <= b.line
                     {
-                        let start = if ln == a.line { a.col } else { 1 };
-                        let end = if ln == b.line { b.col } else { usize::MAX };
-                        sels.push((start - 1, end.saturating_sub(1)));
+                        let sel_start = if ln == a.line {
+                            a.col.saturating_sub(1)
+                        } else {
+                            0
+                        };
+                        let sel_end = if ln == b.line {
+                            b.col.saturating_sub(1)
+                        } else {
+                            line_len
+                        };
+                        let lo = sel_start.max(start);
+                        let hi = sel_end.min(end);
+                        if lo < hi {
+                            sels.push((lo - start, hi - start));
+                        }
                     }
                     // 额外光标：本行上的插入点或选区
                     for extra in app.extra_cursors.iter() {
@@ -556,33 +817,55 @@ fn render_source_canvas(
                         if ln < a.line || ln > b.line {
                             continue;
                         }
-                        let start = if ln == a.line { a.col } else { 1 };
-                        let end = if ln == b.line { b.col } else { usize::MAX };
-                        if a == b {
-                            carets.push(start.saturating_sub(1));
+                        let lo_col = if ln == a.line {
+                            a.col.saturating_sub(1)
                         } else {
-                            sels.push((start - 1, end.saturating_sub(1)));
+                            0
+                        };
+                        let hi_col = if ln == b.line {
+                            b.col.saturating_sub(1)
+                        } else {
+                            line_len
+                        };
+                        if a == b {
+                            if lo_col >= start
+                                && (lo_col < end || (lo_col == end && end == line_len))
+                            {
+                                carets.push(lo_col - start);
+                            }
+                        } else {
+                            let lo = lo_col.max(start);
+                            let hi = hi_col.min(end);
+                            if lo < hi {
+                                sels.push((lo - start, hi - start));
+                            }
                         }
                     }
                     carets.sort_unstable();
                     carets.dedup();
-                    // 光标贴着的括号（相邻高亮）：本行若有一端就画一格
+                    // 光标贴着的括号（相邻高亮）：只画在本段里
                     let bracket = app.bracket_match.and_then(|(a, b)| {
-                        if ln == a.line {
-                            Some((a.col.saturating_sub(1), a.col))
+                        let col = if ln == a.line {
+                            Some(a.col.saturating_sub(1))
                         } else if ln == b.line {
-                            Some((b.col.saturating_sub(1), b.col))
+                            Some(b.col.saturating_sub(1))
                         } else {
                             None
-                        }
+                        };
+                        col.filter(|c| *c >= start && *c < end)
+                            .map(|c| (c - start, c - start + 1))
                     });
 
                     div()
-                        .id(SharedString::from(format!("ed-line-{pane_id:?}-{ln}")))
+                        .id(SharedString::from(format!(
+                            "ed-row-{pane_id:?}-{row_index}"
+                        )))
+                        .relative()
                         .flex()
                         .items_center()
                         .flex_none()
                         .h(px(row_h))
+                        .when(horizontal, |el| el.min_w(px(content_width)))
                         .pl(px(ROW_PAD_X))
                         .when_some(mark_bg, |el, mbg| el.bg(color(mbg)))
                         .when(mark_bg.is_none() && is_bookmarked, |el| {
@@ -591,12 +874,37 @@ fn render_source_canvas(
                         .when(mark_bg.is_none() && !is_bookmarked && is_cur_line, |el| {
                             el.bg(color(p.bg_line_active))
                         })
-                        // Gutter (bookmark dot + line number)
+                        // 语法着色 + 选区高亮 + 插入光标
+                        .child(
+                            div()
+                                .flex_1()
+                                .flex()
+                                .items_center()
+                                // gutter 是绝对定位的，这里补回它的宽度
+                                .pl(px(GUTTER_W))
+                                .children(render_line_content(
+                                    toks,
+                                    &carets,
+                                    &sels,
+                                    bracket,
+                                    caret_color,
+                                    caret_h,
+                                    sel_color,
+                                    &p,
+                                )),
+                        )
+                        // Gutter：绝对定位钉在左边，且**最后**声明——横向滚动时它画在文字之上，
+                        // 文字从它下面滑过去，不会和行号叠在一起。
                         .child(
                             div()
                                 .id(SharedString::from(format!("bm-gutter-{pane_id:?}-{ln}")))
+                                .absolute()
+                                .top_0()
+                                .left(px(gutter_left))
+                                .h(px(row_h))
+                                .bg(color(p.bg_gutter))
                                 .cursor_pointer()
-                                .w(px(GUTTER_W))
+                                .w(px(gutter_w))
                                 .pr_3()
                                 .flex()
                                 .items_center()
@@ -622,24 +930,9 @@ fn render_source_canvas(
                                             .bg(color(p.accent)),
                                     )
                                 })
-                                .when(app.settings.line_numbers, |g| g.child(ln.to_string())),
-                        )
-                        // 语法着色 + 选区高亮 + 插入光标
-                        .child(
-                            div()
-                                .flex_1()
-                                .flex()
-                                .items_center()
-                                .children(render_line_content(
-                                    toks,
-                                    &carets,
-                                    &sels,
-                                    bracket,
-                                    caret_color,
-                                    caret_h,
-                                    sel_color,
-                                    &p,
-                                )),
+                                .when(app.settings.line_numbers && first_segment, |g| {
+                                    g.child(ln.to_string())
+                                }),
                         )
                 }))
                 .when(padded_bottom > 0.0, |el| {
@@ -1724,17 +2017,63 @@ pub fn caret_from_point_for_ime(
     window: &gpui_kit::Window,
     viewport: gpui_kit::Bounds<gpui_kit::Pixels>,
     scroll_offset_y: f32,
+    scroll_offset_x: f32,
+    layout: Option<&wrap::WrapLayout>,
     pos: gpui_kit::Point<gpui_kit::Pixels>,
 ) -> oxide_core::TextPos {
-    let total = content.split('\n').count().max(1);
-    caret_from_point_texts(
+    let lines = content.split('\n').count().max(1);
+    let total = layout.map_or(lines, |l| l.total_rows().max(1));
+    caret_from_point_segments(
         total,
+        |idx| {
+            layout
+                .and_then(|l| l.rows.get(idx))
+                .map(|r| (r.line, r.start, r.end))
+                .unwrap_or((idx, 0, usize::MAX))
+        },
         |idx| content.split('\n').nth(idx).unwrap_or("").to_string(),
         font_size,
         line_height,
         window,
         viewport,
         scroll_offset_y,
+        scroll_offset_x,
         pos,
     )
+}
+
+#[cfg(test)]
+mod scroll_math_tests {
+    use super::*;
+
+    #[test]
+    fn drag_inside_viewport_does_not_scroll() {
+        assert_eq!(drag_scroll_step(300.0, 76.0, 668.0, 21.7), 0.0);
+    }
+
+    #[test]
+    fn drag_below_viewport_scrolls_down_faster_the_further_out() {
+        let near = drag_scroll_step(680.0, 76.0, 668.0, 21.7);
+        let far = drag_scroll_step(760.0, 76.0, 668.0, 21.7);
+        assert!(near > 0.0, "越界应当往下滚");
+        assert!(far > near, "越远滚得越快");
+        // 最多 5 行，避免一帧跳太远
+        let capped = drag_scroll_step(900.0, 76.0, 668.0, 21.7);
+        assert!((capped - 5.0 * 21.7).abs() < 0.01, "越界再远也最多 5 行");
+    }
+
+    #[test]
+    fn drag_above_viewport_scrolls_up() {
+        assert!(drag_scroll_step(60.0, 76.0, 668.0, 21.7) < 0.0);
+    }
+
+    #[test]
+    fn scroll_offset_is_clamped_to_content() {
+        assert_eq!(clamp_scroll_offset(0.0, -100.0, 4340.0, 592.0), 0.0);
+        assert_eq!(clamp_scroll_offset(0.0, 100.0, 4340.0, 592.0), 100.0);
+        // 内容比视口还短 → 只能停在 0
+        assert_eq!(clamp_scroll_offset(0.0, 100.0, 200.0, 592.0), 0.0);
+        // 到底了就不再往下
+        assert_eq!(clamp_scroll_offset(3700.0, 100.0, 4340.0, 592.0), 3748.0);
+    }
 }
