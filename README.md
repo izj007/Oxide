@@ -95,6 +95,13 @@ Oxide 不是又一个基于 Electron 的编辑器。整个界面由 GPUI（Zed �
   写操作只记录成操作队列，脚本正常返回后由宿主统一落实——脚本跑到一半崩掉不会留半个改动
 - 从文件夹安装、卸载（二次确认）、改脚本自动热重载
 
+**字体**
+
+- 等宽字体按 `JetBrains Mono` → `Cascadia Mono` → `Consolas` → … → `monospace` 的顺序自动挑选
+  实际存在的那一个；渲染、点击换算、IME 候选框三处共用同一结果
+- 这一步不是装饰：字体缺失时如果静默退化成比例字体，字符就不是等宽格子，
+  点哪儿光标都会跳到相邻字符，看起来像"位置偏了一个字"
+
 **更新与分发**
 
 - **自动更新**：启动 3 秒后查 GitHub Releases，发现新版本会在状态栏提示；设置 → 更新里可一键下载、
@@ -344,6 +351,13 @@ Three themes, switchable with `Ctrl+Alt+K`:
 - Capability allow-list checked on both the JS and host side; writes are queued as operations and
   applied only after the script returns cleanly
 - Install from folder, uninstall with confirmation, hot reload on file change
+
+**Fonts**
+
+- The monospace family is resolved at startup (`JetBrains Mono` → `Cascadia Mono` → `Consolas` →
+  … → `monospace`) and shared by rendering, click-to-caret mapping and the IME candidate box
+- This matters: silently falling back to a proportional font makes character cells uneven, so the
+  caret appears to jump to a neighbouring character wherever you click
 
 **Updates**
 

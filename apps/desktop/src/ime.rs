@@ -334,7 +334,7 @@ impl EntityInputHandler for OxideApp {
         let viewport = handle.bounds();
         let offset_y = f32::from(handle.offset().y);
 
-        let font = gpui_kit::font("JetBrains Mono");
+        let font = gpui_kit::font(crate::fonts::mono());
         let run = gpui_kit::TextRun {
             len: prefix.len(),
             font,

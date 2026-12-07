@@ -10,6 +10,7 @@
 mod app;
 mod assets;
 mod backup;
+mod fonts;
 mod icons;
 mod ime;
 mod perf;

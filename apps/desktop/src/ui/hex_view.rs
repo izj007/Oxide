@@ -80,7 +80,7 @@ pub fn render_hex_view(app: &OxideApp, hex: &HexView, cx: &mut Context<OxideApp>
                 )
                 .child(
                     div()
-                        .font_family("JetBrains Mono")
+                        .font_family(crate::fonts::mono())
                         .text_size(px(11.))
                         .text_color(color(p.text_muted))
                         .child(format!(
@@ -126,7 +126,7 @@ pub fn render_hex_view(app: &OxideApp, hex: &HexView, cx: &mut Context<OxideApp>
                 .child(div().w(px(240.)).child(Input::new(&app.hex_input)))
                 .child(
                     div()
-                        .font_family("JetBrains Mono")
+                        .font_family(crate::fonts::mono())
                         .text_size(px(10.5))
                         .text_color(color(p.text_muted))
                         .child(if hex.matches.is_empty() {
@@ -185,7 +185,7 @@ pub fn render_hex_view(app: &OxideApp, hex: &HexView, cx: &mut Context<OxideApp>
                 .gap(px(10.))
                 .border_b_1()
                 .border_color(color(p.border))
-                .font_family("JetBrains Mono")
+                .font_family(crate::fonts::mono())
                 .text_size(px(11.))
                 .text_color(color(p.text_muted))
                 .child(div().w(px(OFFSET_W)).child("Offset"))
@@ -205,7 +205,7 @@ pub fn render_hex_view(app: &OxideApp, hex: &HexView, cx: &mut Context<OxideApp>
                 .overflow_y_scroll()
                 .track_scroll(&app.hex_scroll)
                 .pt(px(4.))
-                .font_family("JetBrains Mono")
+                .font_family(crate::fonts::mono())
                 .text_size(px(12.))
                 .when(padded_top > 0.0, |el| el.child(div().h(px(padded_top)).flex_none()))
                 .children((first..(first + count).min(rows)).map(|row| {
@@ -328,7 +328,7 @@ pub fn render_hex_view(app: &OxideApp, hex: &HexView, cx: &mut Context<OxideApp>
                 .child(div().flex_1())
                 .child(
                     div()
-                        .font_family("JetBrains Mono")
+                        .font_family(crate::fonts::mono())
                         .child(match (range, selected) {
                             (Some((a, b)), _) if b > a => {
                                 format!("选区 0x{a:08X}..0x{b:08X} （{} 字节）", b - a + 1)

@@ -812,7 +812,9 @@ pub fn render_title_bar(
                                                         .when(!item.shortcut.is_empty(), |el| {
                                                             el.child(
                                                                 div()
-                                                                    .font_family("JetBrains Mono")
+                                                                    .font_family(
+                                                                        crate::fonts::mono(),
+                                                                    )
                                                                     .text_size(px(11.))
                                                                     .text_color(color(p.text_muted))
                                                                     .child(item.shortcut),
@@ -899,7 +901,7 @@ pub fn render_title_bar(
                         )
                         .child(
                             div()
-                                .font_family("JetBrains Mono")
+                                .font_family(crate::fonts::mono())
                                 .text_size(px(10.))
                                 .px_1()
                                 .py(px(1.))

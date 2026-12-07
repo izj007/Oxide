@@ -56,7 +56,7 @@ fn render_toggle_row(
                 .py_1()
                 .rounded(px(4.))
                 .text_size(px(11.5))
-                .font_family("JetBrains Mono")
+                .font_family(crate::fonts::mono())
                 .bg(if value {
                     color(p.accent)
                 } else {
@@ -183,7 +183,7 @@ pub fn render_settings_view(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl 
                                                 .py_1()
                                                 .rounded(px(4.))
                                                 .text_size(px(11.5))
-                                                .font_family("JetBrains Mono")
+                                                .font_family(crate::fonts::mono())
                                                 .bg(if app.shell_registered { color(p.accent) } else { color(p.bg_elevated) })
                                                 .text_color(if app.shell_registered { color(p.accent_fg) } else { color(p.text_secondary) })
                                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -195,7 +195,7 @@ pub fn render_settings_view(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl 
                                 // 当前程序路径：移动过 exe 之后"注册指向旧路径"是最常见的坑
                                 .child(
                                     div()
-                                        .font_family("JetBrains Mono")
+                                        .font_family(crate::fonts::mono())
                                         .text_size(px(10.5))
                                         .text_color(color(p.text_muted))
                                         .child(format!(
@@ -208,7 +208,7 @@ pub fn render_settings_view(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl 
                                 .when_some(app.shell_command.clone(), |el, cmd| {
                                     el.child(
                                         div()
-                                            .font_family("JetBrains Mono")
+                                            .font_family(crate::fonts::mono())
                                             .text_size(px(10.5))
                                             .text_color(color(if app.shell_target_current { p.text_muted } else { p.warning }))
                                             .child(format!("已注册指向：{cmd}")),
@@ -403,7 +403,7 @@ pub fn render_settings_view(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl 
                                         }))
                                         .child("-"),
                                 )
-                                .child(div().font_family("JetBrains Mono").text_size(px(12.5)).child(format!("{} px", app.settings.font_size)))
+                                .child(div().font_family(crate::fonts::mono()).text_size(px(12.5)).child(format!("{} px", app.settings.font_size)))
                                 .child(
                                     div()
                                         .id("font-inc")
@@ -443,7 +443,7 @@ pub fn render_settings_view(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl 
                                 .border_1()
                                 .border_color(if active { color(p.accent) } else { color(p.border) })
                                 .bg(if active { color(p.accent_soft) } else { color(p.bg_elevated) })
-                                .font_family("JetBrains Mono")
+                                .font_family(crate::fonts::mono())
                                 .text_size(px(11.))
                                 .text_color(if active { color(p.accent) } else { color(p.text_secondary) })
                                 .on_click(cx.listener(move |this, _, _, cx| {

@@ -58,7 +58,7 @@ pub fn render_markdown_preview(
                         .flex()
                         .items_center()
                         .gap_2()
-                        .font_family("JetBrains Mono")
+                        .font_family(crate::fonts::mono())
                         .child(div().text_color(color(p.text_secondary)).font_weight(gpui_kit::FontWeight::MEDIUM).child("Markdown 实时预览"))
                         .child("·")
                         .child(format!("{} 字符 · {} 标题 · 约 {} 分钟阅读", stats.chars, stats.headings, stats.read_minutes)),

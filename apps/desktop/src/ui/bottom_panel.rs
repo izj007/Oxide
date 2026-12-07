@@ -20,7 +20,7 @@ pub fn render_bottom_panel(
     // 用字体实测单字符宽度，算出 ConPTY 的列数；行高固定 16px。
     let run = TextRun {
         len: 10,
-        font: font("JetBrains Mono"),
+        font: font(crate::fonts::mono()),
         color: Hsla::default(),
         background_color: None,
         underline: None,
@@ -205,7 +205,7 @@ pub fn render_bottom_panel(
                                 .flex()
                                 .flex_col()
                                 .h_full()
-                                .font_family("JetBrains Mono")
+                                .font_family(crate::fonts::mono())
                                 .text_size(px(12.))
                                 .line_height(px(16.))
                                 .bg(color(p.bg_editor))
@@ -368,7 +368,7 @@ pub fn render_bottom_panel(
                                 )
                                 .child(
                                     div()
-                                        .font_family("JetBrains Mono")
+                                        .font_family(crate::fonts::mono())
                                         .text_size(px(11.))
                                         .text_color(color(p.text_muted))
                                         .child(format!("{}:{}:{}", d.path, d.line, d.col)),
@@ -380,7 +380,7 @@ pub fn render_bottom_panel(
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .font_family("JetBrains Mono")
+                            .font_family(crate::fonts::mono())
                             .text_size(px(11.5))
                             .children(app.output_logs.iter().map(|log| {
                                 div().text_color(color(p.text_secondary)).child(log.clone())
@@ -422,7 +422,7 @@ pub fn render_bottom_panel(
                                             .flex()
                                             .items_center()
                                             .gap_2()
-                                            .font_family("JetBrains Mono")
+                                            .font_family(crate::fonts::mono())
                                             .text_size(px(11.5))
                                             .child(div().text_color(color(p.accent)).child(format!("{}:{}", m.file_name, m.line)))
                                             .child(div().text_color(color(p.text_primary)).child(m.line_text.clone())),
@@ -476,7 +476,7 @@ pub fn render_bottom_panel(
                                     .border_color(color(p.border))
                                     .bg(color(p.bg_elevated))
                                     .child(div().text_size(px(11.)).text_color(color(p.text_muted)).child(k))
-                                    .child(div().mt_1().font_family("JetBrains Mono").text_size(px(14.)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(color(p.success)).child(v))
+                                    .child(div().mt_1().font_family(crate::fonts::mono()).text_size(px(14.)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(color(p.success)).child(v))
                                     .child(div().mt_1().text_size(px(11.)).text_color(color(p.text_secondary)).child(hint))
                             })),
                         )

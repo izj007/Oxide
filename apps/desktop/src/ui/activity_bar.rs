@@ -76,7 +76,7 @@ pub fn render_activity_bar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl I
                                     .rounded(px(3.))
                                     .bg(color(p.accent))
                                     .text_color(color(p.accent_fg))
-                                    .font_family("JetBrains Mono")
+                                    .font_family(crate::fonts::mono())
                                     .text_size(px(9.))
                                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                     .child(changed_count.to_string()),

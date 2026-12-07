@@ -205,7 +205,7 @@ p {{ margin: 0.85em 0; }}
 a {{ color: #2563eb; text-decoration: none; }}
 a:hover {{ text-decoration: underline; }}
 code {{ background: #f3f4f6; border-radius: 4px; padding: .15em .35em; font-size: .9em;
-        font-family: "JetBrains Mono", Consolas, monospace; }}
+        font-family: "JetBrains Mono", "Cascadia Mono", Consolas, "Courier New", monospace; }}
 pre.code {{ background: #f6f8fa; border: 1px solid #e5e7eb; border-radius: 8px;
             padding: 14px 16px; overflow-x: auto; }}
 pre.code code {{ background: none; padding: 0; font-size: .88em; }}

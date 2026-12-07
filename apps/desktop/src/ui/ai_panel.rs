@@ -50,7 +50,7 @@ pub fn render_ai_panel(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl IntoE
                                 .py(px(1.))
                                 .rounded(px(4.))
                                 .bg(color(p.bg_elevated))
-                                .font_family("JetBrains Mono")
+                                .font_family(crate::fonts::mono())
                                 .text_size(px(10.))
                                 .text_color(color(p.text_secondary))
                                 .child(app.agent_state.label()),
@@ -255,7 +255,7 @@ pub fn render_ai_panel(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl IntoE
                                             .text_size(px(11.))
                                             .child(
                                                 div()
-                                                    .font_family("JetBrains Mono")
+                                                    .font_family(crate::fonts::mono())
                                                     .text_color(color(p.text_primary))
                                                     .child(edit.file_path.clone()),
                                             )
@@ -268,7 +268,7 @@ pub fn render_ai_panel(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl IntoE
                                     .child(
                                         div()
                                             .p_2()
-                                            .font_family("JetBrains Mono")
+                                            .font_family(crate::fonts::mono())
                                             .text_size(px(11.))
                                             .children(diff_lines.into_iter().map(|dl| {
                                                 let (bg, fg, prefix) = match dl.kind {

@@ -130,7 +130,7 @@ fn render_tree_nodes(
                     .when_some(status_code, |el, code| {
                         el.child(
                             div()
-                                .font_family("JetBrains Mono")
+                                .font_family(crate::fonts::mono())
                                 .text_size(px(10.))
                                 .text_color(if code == "U" {
                                     color(p.success)
@@ -359,7 +359,7 @@ pub fn render_sidebar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl IntoEl
                                         .px(px(6.))
                                         .py(px(2.))
                                         .rounded(px(4.))
-                                        .font_family("JetBrains Mono")
+                                        .font_family(crate::fonts::mono())
                                         .text_size(px(11.))
                                         .bg(if app.workspace_search_options.case_sensitive { color(p.accent_soft) } else { color(p.bg_elevated) })
                                         .text_color(if app.workspace_search_options.case_sensitive { color(p.accent) } else { color(p.text_muted) })
@@ -376,7 +376,7 @@ pub fn render_sidebar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl IntoEl
                                         .px(px(6.))
                                         .py(px(2.))
                                         .rounded(px(4.))
-                                        .font_family("JetBrains Mono")
+                                        .font_family(crate::fonts::mono())
                                         .text_size(px(11.))
                                         .bg(if app.workspace_search_options.whole_word { color(p.accent_soft) } else { color(p.bg_elevated) })
                                         .text_color(if app.workspace_search_options.whole_word { color(p.accent) } else { color(p.text_muted) })
@@ -393,7 +393,7 @@ pub fn render_sidebar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl IntoEl
                                         .px(px(6.))
                                         .py(px(2.))
                                         .rounded(px(4.))
-                                        .font_family("JetBrains Mono")
+                                        .font_family(crate::fonts::mono())
                                         .text_size(px(11.))
                                         .bg(if app.workspace_search_options.regex { color(p.accent_soft) } else { color(p.bg_elevated) })
                                         .text_color(if app.workspace_search_options.regex { color(p.accent) } else { color(p.text_muted) })
@@ -469,14 +469,14 @@ pub fn render_sidebar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl IntoEl
                                 }))
                                 .child(
                                     div()
-                                        .font_family("JetBrains Mono")
+                                        .font_family(crate::fonts::mono())
                                         .text_size(px(11.))
                                         .text_color(color(p.accent))
                                         .child(format!("{}:{}", m.file_name, m.line)),
                                 )
                                 .child(
                                     div()
-                                        .font_family("JetBrains Mono")
+                                        .font_family(crate::fonts::mono())
                                         .text_size(px(11.))
                                         .text_color(color(p.text_secondary))
                                         .child(m.line_text.clone()),
@@ -710,7 +710,7 @@ pub fn render_sidebar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl IntoEl
                                             )
                                             .child(
                                                 div()
-                                                    .font_family("JetBrains Mono")
+                                                    .font_family(crate::fonts::mono())
                                                     .text_size(px(10.5))
                                                     .text_color(color(code_color))
                                                     .child(code),
@@ -747,10 +747,10 @@ pub fn render_sidebar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl IntoEl
                                         .flex()
                                         .items_center()
                                         .gap(px(6.))
-                                        .child(div().font_family("JetBrains Mono").text_size(px(10.5)).text_color(color(p.accent)).child(sym.kind.label()))
+                                        .child(div().font_family(crate::fonts::mono()).text_size(px(10.5)).text_color(color(p.accent)).child(sym.kind.label()))
                                         .child(div().text_size(px(12.)).text_color(color(p.text_primary)).child(sym.name)),
                                 )
-                                .child(div().font_family("JetBrains Mono").text_size(px(10.5)).text_color(color(p.text_muted)).child(format!(":{ln}")))
+                                .child(div().font_family(crate::fonts::mono()).text_size(px(10.5)).text_color(color(p.text_muted)).child(format!(":{ln}")))
                         }))
                     }
                     ActivityView::Plugins => {
@@ -839,7 +839,7 @@ pub fn render_sidebar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl IntoEl
                                     .child(
                                         div()
                                             .ml_auto()
-                                            .font_family("JetBrains Mono")
+                                            .font_family(crate::fonts::mono())
                                             .text_size(px(10.5))
                                             .text_color(color(p.text_muted))
                                             .child(format!("{active}/{total} 启用")),
@@ -920,7 +920,7 @@ pub fn render_sidebar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl IntoEl
                                     })
                                     .child(
                                         div()
-                                            .font_family("JetBrains Mono")
+                                            .font_family(crate::fonts::mono())
                                             .text_size(px(10.))
                                             .text_color(color(p.text_muted))
                                             .child(format!(
@@ -967,7 +967,7 @@ pub fn render_sidebar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl IntoEl
                                             .when(!pl.capabilities.is_empty(), |el| {
                                                 el.child(
                                                     div()
-                                                        .font_family("JetBrains Mono")
+                                                        .font_family(crate::fonts::mono())
                                                         .text_size(px(9.5))
                                                         .text_color(color(p.text_muted))
                                                         .child(pl.capabilities.join(" · ")),
@@ -1062,8 +1062,8 @@ pub fn render_sidebar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl IntoEl
                                                 .child(if connected { "已连接" } else { "待机" }),
                                         ),
                                 )
-                                .child(div().font_family("JetBrains Mono").text_size(px(10.5)).text_color(color(p.text_muted)).child(format!("{} · {} tools", srv.endpoint, srv.tools_count)))
-                                .child(div().font_family("JetBrains Mono").text_size(px(10.)).text_color(color(p.text_secondary)).child(format!(
+                                .child(div().font_family(crate::fonts::mono()).text_size(px(10.5)).text_color(color(p.text_muted)).child(format!("{} · {} tools", srv.endpoint, srv.tools_count)))
+                                .child(div().font_family(crate::fonts::mono()).text_size(px(10.)).text_color(color(p.text_secondary)).child(format!(
                                     "read:allow · edit:{:?} · exec:{:?}",
                                     srv.permissions.edit, srv.permissions.execute
                                 )))

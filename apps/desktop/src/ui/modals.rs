@@ -117,7 +117,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                         )
                                         .child(
                                             div()
-                                                .font_family("JetBrains Mono")
+                                                .font_family(crate::fonts::mono())
                                                 .text_size(px(11.))
                                                 .text_color(color(p.text_muted))
                                                 .child(d.path),
@@ -164,7 +164,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                         .when_some(cmd.shortcut.clone(), |el, sc| {
                                             el.child(
                                                 div()
-                                                    .font_family("JetBrains Mono")
+                                                    .font_family(crate::fonts::mono())
                                                     .text_size(px(11.))
                                                     .text_color(color(p.text_muted))
                                                     .child(sc),
@@ -272,7 +272,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                             .flex()
                                             .items_center()
                                             .justify_between()
-                                            .font_family("JetBrains Mono")
+                                            .font_family(crate::fonts::mono())
                                             .text_size(px(11.5))
                                             .child(doc.path.clone())
                                             .child(format!(
@@ -378,7 +378,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                                     .gap_2()
                                                     .child(
                                                         div()
-                                                            .font_family("JetBrains Mono")
+                                                            .font_family(crate::fonts::mono())
                                                             .text_size(px(12.))
                                                             .font_weight(
                                                                 gpui_kit::FontWeight::SEMIBOLD,
@@ -397,7 +397,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                                     .flex()
                                                     .items_center()
                                                     .gap_2()
-                                                    .font_family("JetBrains Mono")
+                                                    .font_family(crate::fonts::mono())
                                                     .text_size(px(11.))
                                                     .text_color(color(p.text_muted))
                                                     .child(format!("{bytes} B"))
@@ -491,7 +491,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                         .gap_2()
                                         .child(
                                             div()
-                                                .font_family("JetBrains Mono")
+                                                .font_family(crate::fonts::mono())
                                                 .text_size(px(10.5))
                                                 .text_color(color(p.text_muted))
                                                 .child(format!(
@@ -569,7 +569,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                                     .px_2()
                                                     .py(px(4.))
                                                     .rounded(px(4.))
-                                                    .font_family("JetBrains Mono")
+                                                    .font_family(crate::fonts::mono())
                                                     .text_size(px(11.))
                                                     .text_color(color(p.text_secondary))
                                                     .hover(|s| s.bg(color(p.bg_hover)).text_color(color(p.text_primary)))
@@ -658,7 +658,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                         .flex()
                                         .items_center()
                                         .justify_between()
-                                        .font_family("JetBrains Mono")
+                                        .font_family(crate::fonts::mono())
                                         .text_size(px(11.))
                                         .text_color(color(p.text_muted))
                                         .child(format!("当前行: {cur}"))
@@ -771,7 +771,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                 .child(div().text_size(px(12.5)).child("自动识别并格式化"))
                                 .child(
                                     div()
-                                        .font_family("JetBrains Mono")
+                                        .font_family(crate::fonts::mono())
                                         .text_size(px(11.))
                                         .child(detected_label),
                                 ),
@@ -892,7 +892,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                         )
                         .child(
                             div()
-                                .font_family("JetBrains Mono")
+                                .font_family(crate::fonts::mono())
                                 .text_size(px(11.))
                                 .text_color(color(p.text_secondary))
                                 .child(format!(
@@ -924,7 +924,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                         .child(
                                             div()
                                                 .mt_1()
-                                                .font_family("JetBrains Mono")
+                                                .font_family(crate::fonts::mono())
                                                 .text_size(px(14.))
                                                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                                 .child(val),
@@ -1041,7 +1041,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                         .border_color(color(p.border))
                                         .bg(color(p.bg_editor))
                                         .p(px(10.))
-                                        .font_family("JetBrains Mono")
+                                        .font_family(crate::fonts::mono())
                                         .text_size(px(11.))
                                         .children(diff_lines.into_iter().map(|dl| {
                                             let (bg, fg, prefix) = match dl.kind {
@@ -1231,7 +1231,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                     .child(label)
                                     .child(
                                         div()
-                                            .font_family("JetBrains Mono")
+                                            .font_family(crate::fonts::mono())
                                             .text_size(px(10.5))
                                             .text_color(color(p.text_muted))
                                             .child(shortcut),
@@ -1355,7 +1355,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                         )
                                         .child(
                                             div()
-                                                .font_family("JetBrains Mono")
+                                                .font_family(crate::fonts::mono())
                                                 .text_size(px(10.5))
                                                 .text_color(color(p.accent))
                                                 .child(cmd.shortcut.unwrap_or("")),
@@ -1433,7 +1433,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                 .overflow_y_scroll()
                                 .track_scroll(&app.modal_scroll)
                                 .p_2()
-                                .font_family("JetBrains Mono")
+                                .font_family(crate::fonts::mono())
                                 .text_size(px(11.))
                                 .flex()
                                 .flex_col()
@@ -1652,14 +1652,14 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                             }))
                                             .child(
                                                 div()
-                                                    .font_family("JetBrains Mono")
+                                                    .font_family(crate::fonts::mono())
                                                     .w(px(96.))
                                                     .text_color(color(p.text_muted))
                                                     .child(format!("0x{off:08X}")),
                                             )
                                             .child(
                                                 div()
-                                                    .font_family("JetBrains Mono")
+                                                    .font_family(crate::fonts::mono())
                                                     .w(px(88.))
                                                     .text_color(color(p.accent))
                                                     .child(field.kind),
@@ -1673,7 +1673,7 @@ pub fn render_active_modals(app: &OxideApp, cx: &mut Context<OxideApp>) -> Vec<A
                                             .child(
                                                 div()
                                                     .flex_1()
-                                                    .font_family("JetBrains Mono")
+                                                    .font_family(crate::fonts::mono())
                                                     .text_color(color(p.text_secondary))
                                                     .child(field.value),
                                             )

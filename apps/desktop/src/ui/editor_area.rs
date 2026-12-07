@@ -162,6 +162,26 @@ fn render_line_content(
     out
 }
 
+/// 点击换算的临时跟踪：`OXIDE_TRACE_CLICK=1` 时把收到的坐标、量出来的字宽、
+/// 命中的字符边界写进 `%TEMP%\oxide-click.log`。
+///
+/// 定位"点这儿光标却落在下一个字符"这类差一问题时，光看代码没用——
+/// 得知道窗口实际塞进来的是哪个坐标，以及它和字形位置差了多少。
+pub(crate) fn trace_click(msg: &str) {
+    if std::env::var_os("OXIDE_TRACE_CLICK").is_none() {
+        return;
+    }
+    use std::io::Write as _;
+    let path = std::env::temp_dir().join("oxide-click.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(f, "{msg}");
+    }
+}
+
 /// 把窗口坐标换算成文本位置：先按行高算出所在行，再用文本系统量出该行的字符宽度定位列。
 ///
 /// 这里只对**被点到的那一行**做一次排版测量，拖拽时每帧最多一次，代价可以忽略。
@@ -219,7 +239,7 @@ pub fn caret_from_point_texts(
         return oxide_core::TextPos::new(idx + 1, 1);
     }
 
-    let font = gpui_kit::font("JetBrains Mono");
+    let font = gpui_kit::font(crate::fonts::mono());
     let run = gpui_kit::TextRun {
         len: text.len(),
         font,
@@ -248,6 +268,29 @@ pub fn caret_from_point_texts(
     }
 
     let col = text[..best_byte].chars().count() + 1;
+    trace_click(&format!(
+        "hit font={} pos=({:.1},{:.1}) viewport=({:.1},{:.1}) scroll_y={:.1} row_h={:.1} line={} local_x={:.2} width={:.2} x_first={:.2} x_second={:.2} best_byte={} col={}",
+        crate::fonts::mono(),
+        f32::from(pos.x),
+        f32::from(pos.y),
+        f32::from(viewport.left()),
+        f32::from(viewport.top()),
+        scroll_offset_y,
+        row_h,
+        idx + 1,
+        local_x,
+        f32::from(layout.width),
+        text.char_indices()
+            .next()
+            .map(|(b, _)| f32::from(layout.x_for_index(b)))
+            .unwrap_or(0.0),
+        text.char_indices()
+            .nth(1)
+            .map(|(b, _)| f32::from(layout.x_for_index(b)))
+            .unwrap_or(0.0),
+        best_byte,
+        col
+    ));
     oxide_core::TextPos::new(idx + 1, col)
 }
 
@@ -337,7 +380,7 @@ fn render_source_canvas(
                 .overflow_y_scroll()
                 .track_scroll(scroll_handle)
                 .pt(px(PAD_TOP))
-                .font_family("JetBrains Mono")
+                .font_family(crate::fonts::mono())
                 .text_size(px(font_size))
                 // 左键按下：定位光标 + 开始新选区（可拖动框选）
                 .on_mouse_down(
@@ -651,7 +694,7 @@ fn render_loading_banner(
         .child(render_icon(LeIcon::Download, 13., p.accent))
         .child(
             div()
-                .font_family("JetBrains Mono")
+                .font_family(crate::fonts::mono())
                 .text_color(color(p.text_primary))
                 .child(format!("加载中 {}", job.name)),
         )
@@ -666,7 +709,7 @@ fn render_loading_banner(
         )
         .child(
             div()
-                .font_family("JetBrains Mono")
+                .font_family(crate::fonts::mono())
                 .text_color(color(p.text_secondary))
                 .child(format!(
                     "{} / {} · {} · {:.1}s",
@@ -1221,7 +1264,7 @@ fn render_editor_pane(
                                             .px(px(6.))
                                             .py(px(2.))
                                             .rounded(px(4.))
-                                            .font_family("JetBrains Mono")
+                                            .font_family(crate::fonts::mono())
                                             .text_size(px(11.))
                                             .bg(if app.find_options.case_sensitive {
                                                 color(p.accent_soft)
@@ -1247,7 +1290,7 @@ fn render_editor_pane(
                                             .px(px(6.))
                                             .py(px(2.))
                                             .rounded(px(4.))
-                                            .font_family("JetBrains Mono")
+                                            .font_family(crate::fonts::mono())
                                             .text_size(px(11.))
                                             .bg(if app.find_options.whole_word {
                                                 color(p.accent_soft)
@@ -1273,7 +1316,7 @@ fn render_editor_pane(
                                             .px(px(6.))
                                             .py(px(2.))
                                             .rounded(px(4.))
-                                            .font_family("JetBrains Mono")
+                                            .font_family(crate::fonts::mono())
                                             .text_size(px(11.))
                                             .bg(if app.find_options.regex {
                                                 color(p.accent_soft)
@@ -1293,7 +1336,7 @@ fn render_editor_pane(
                                     )
                                     .child(
                                         div()
-                                            .font_family("JetBrains Mono")
+                                            .font_family(crate::fonts::mono())
                                             .text_size(px(11.))
                                             .text_color(color(p.text_muted))
                                             .px_1()

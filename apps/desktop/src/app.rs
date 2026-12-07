@@ -857,6 +857,8 @@ pub struct OxideApp {
 
 impl OxideApp {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // 先定下等宽字体：渲染、点击换算、IME 都用它，避免"量的字"和"画的字"不是同一个
+        crate::fonts::init(window);
         // 每次启动重置输入追踪日志，避免越积越大也避免看到上一次的残留。
         let _ = std::fs::remove_file(std::env::temp_dir().join("oxide-input.log"));
         let settings_path = default_settings_path();

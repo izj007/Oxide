@@ -63,7 +63,7 @@ pub fn render_status_bar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl Int
                             cx.notify();
                         }))
                         .child(render_icon(LeIcon::GitBranch, 12., p.accent))
-                        .child(div().font_family("JetBrains Mono").child(app.branch.clone())),
+                        .child(div().font_family(crate::fonts::mono()).child(app.branch.clone())),
                 )
                 .child(
                     div()
@@ -76,7 +76,7 @@ pub fn render_status_bar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl Int
                         .py(px(2.))
                         .rounded(px(4.))
                         .hover(|s| s.bg(color(p.bg_hover)))
-                        .font_family("JetBrains Mono")
+                        .font_family(crate::fonts::mono())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.bottom_tab = BottomPanelTab::Problems;
                             this.bottom_panel_open = true;
@@ -195,7 +195,7 @@ pub fn render_status_bar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl Int
                             .px(px(6.))
                             .py(px(2.))
                             .rounded(px(4.))
-                            .font_family("JetBrains Mono")
+                            .font_family(crate::fonts::mono())
                             .hover(|s| s.bg(color(p.bg_hover)))
                             // 点行列数字直接开行定位（Ctrl+G 的等价入口）
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -208,7 +208,7 @@ pub fn render_status_bar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl Int
                         div()
                             .px(px(6.))
                             .py(px(2.))
-                            .font_family("JetBrains Mono")
+                            .font_family(crate::fonts::mono())
                             .child(format!("空格: {}", app.settings.tab_size)),
                     )
                     // Encoding Picker Popover
@@ -222,7 +222,7 @@ pub fn render_status_bar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl Int
                                     .px(px(6.))
                                     .py(px(2.))
                                     .rounded(px(4.))
-                                    .font_family("JetBrains Mono")
+                                    .font_family(crate::fonts::mono())
                                     .hover(|s| s.bg(color(p.bg_hover)).text_color(color(p.text_primary)))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.open_status_menu = if this.open_status_menu == Some(StatusMenuKind::Encoding) {
@@ -327,7 +327,7 @@ pub fn render_status_bar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl Int
                                                         .flex_col()
                                                         .child(
                                                             div()
-                                                                .font_family("JetBrains Mono")
+                                                                .font_family(crate::fonts::mono())
                                                                 .text_size(px(12.))
                                                                 .text_color(if is_cur { color(p.accent) } else { color(p.text_primary) })
                                                                 .child(enc.label()),
@@ -355,7 +355,7 @@ pub fn render_status_bar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl Int
                                     .px(px(6.))
                                     .py(px(2.))
                                     .rounded(px(4.))
-                                    .font_family("JetBrains Mono")
+                                    .font_family(crate::fonts::mono())
                                     .hover(|s| s.bg(color(p.bg_hover)).text_color(color(p.text_primary)))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.open_status_menu = if this.open_status_menu == Some(StatusMenuKind::Eol) {
@@ -388,7 +388,7 @@ pub fn render_status_bar(app: &OxideApp, cx: &mut Context<OxideApp>) -> impl Int
                                                 .cursor_pointer()
                                                 .px_3()
                                                 .py_1()
-                                                .font_family("JetBrains Mono")
+                                                .font_family(crate::fonts::mono())
                                                 .text_size(px(12.))
                                                 .text_color(if is_cur { color(p.accent) } else { color(p.text_primary) })
                                                 .hover(|s| s.bg(color(p.accent_soft)))
