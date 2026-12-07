@@ -59,6 +59,22 @@ pub fn read_content(dir: &Path, id: &str) -> Option<String> {
     std::fs::read_to_string(dir.join(format!("{id}.txt"))).ok()
 }
 
+/// 立刻丢弃某个文档的缓存（用户手工关掉标签时调用）。
+///
+/// 不能只等下一次 `sync` 去剪枝：关掉标签后如果马上崩溃/强杀，索引里那条还在，
+/// 下次启动又会被恢复出来。所以这里同时删正文文件和索引记录。
+pub fn forget(dir: &Path, id: &str) {
+    let _ = std::fs::remove_file(dir.join(format!("{id}.txt")));
+
+    let mut index = read_index(dir);
+    let before = index.entries.len();
+    index.entries.retain(|e| e.id != id);
+    if index.entries.len() != before {
+        let json = serde_json::to_string_pretty(&index).unwrap_or_else(|_| "{}".to_string());
+        let _ = std::fs::write(dir.join("index.json"), json);
+    }
+}
+
 /// 用一批"当前应该存在的缓存"整体重写目录，并删掉不再需要的文件。
 ///
 /// 整体重写而不是增量更新：条目数量是个位数，简单可靠比省那点 IO 重要；
@@ -147,6 +163,45 @@ mod tests {
         let dir = temp_dir("broken");
         std::fs::write(dir.join("index.json"), "{not json").unwrap();
         assert!(read_index(&dir).entries.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 手工关闭标签后必须立刻查不到这条缓存：否则下次启动又会把它捡回来。
+    #[test]
+    fn forget_drops_entry_and_content() {
+        let dir = temp_dir("forget");
+        sync(
+            &dir,
+            &[
+                (
+                    "doc-untitled-1".to_string(),
+                    "未命名-1.txt".to_string(),
+                    "未命名-1.txt".to_string(),
+                    true,
+                    "keep me".to_string(),
+                ),
+                (
+                    "doc-untitled-2".to_string(),
+                    "未命名-2.txt".to_string(),
+                    "未命名-2.txt".to_string(),
+                    true,
+                    "drop me".to_string(),
+                ),
+            ],
+        )
+        .unwrap();
+
+        forget(&dir, "doc-untitled-2");
+
+        let index = read_index(&dir);
+        assert_eq!(index.entries.len(), 1);
+        assert_eq!(index.entries[0].id, "doc-untitled-1");
+        assert!(read_content(&dir, "doc-untitled-2").is_none());
+        assert!(read_content(&dir, "doc-untitled-1").is_some());
+
+        // 再忘一次（已经不存在）也不该报错/写坏索引
+        forget(&dir, "doc-untitled-2");
+        assert_eq!(read_index(&dir).entries.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

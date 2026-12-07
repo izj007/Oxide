@@ -267,6 +267,7 @@ macOS 包由独立工作流补入（本条流水线在跑者可用时执行）�
 | 能力 | 实现 |
 |---|---|
 | 未保存内容缓存 | `apps/desktop/src/backup.rs`：脏文档 → `<配置目录>/backup/index.json` + `<id>.txt`，2 秒轮询同步（内容签名不变就不写盘）；启动时 `restore_backups` 重建未命名标签，真实文件则先打开再把缓存正文盖上去（`saved_content` 仍取磁盘内容，所以恢复后是"已修改"） |
+| 关闭即丢弃 | `close_tab` 后若两个分屏都不再显示该文档，`forget_doc` 把它从 `documents` / 未命名占位树节点里摘掉，并立刻 `backup::forget` 删缓存（不等下一次 sync，避免"关掉后马上崩溃又被恢复"）。`apply_workspace` 故意不走 `close_tab`，切工作区不丢稿 |
 | 自动更新 | `crates/update`：查 `releases/latest` → 版本比较 → 按平台挑资产 → 下载 → 解 zip 取 `oxide.exe` → 把运行中的 exe 改名成 `.old` 再拷新的 → 重启；下次启动 `cleanup_old` 删掉 `.old` |
 | 镜像 | 设置 `[update]` 段：`api`（API 根地址）、`mirror`（下载前缀）、`check_on_start`；设置页可改，输入即写回配置 |
 | 自检 | `oxide.exe --update-test` 打印当前版本 / 最新 tag / 是否更新 / 选中的包 |
@@ -275,5 +276,6 @@ macOS 包由独立工作流补入（本条流水线在跑者可用时执行）�
 
 - 自动替换**只在 Windows 生效**（macOS/Linux 发布包是 `.tar.gz`，当前只实现 zip 解包；点安装会明确提示手动下载）。
 - 缓存跳过只读文档、mmap 大文件与空文档；崩溃最多丢 2 秒内的输入。
+- 关闭标签没有"是否保存"确认框，关掉即为丢弃（未命名和有改动的真实文件都一样）；需要的话可以加一个确认。
 - 更新下载是整包读进内存再写盘（包 10~20 MB），镜像返回错误页时受 256 MB 上限保护。
 - 镜像只改下载地址；API 若也慢，需要把 `api` 换成对应代理地址。

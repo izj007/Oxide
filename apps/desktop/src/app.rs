@@ -1489,6 +1489,44 @@ impl OxideApp {
             PaneId::Primary => self.primary_pane.close_doc(doc_id),
             PaneId::Secondary => self.secondary_pane.close_doc(doc_id),
         }
+        // 两个分屏都不再显示它了 = 用户真的关掉了这个标签。
+        // 必须把文档从内存里摘掉，否则 `sync_backups` 每 2 秒还会把它写回缓存，
+        // 下次启动又自动恢复——未命名标签只会越攒越多。
+        if !self.doc_is_open(doc_id) {
+            self.forget_doc(doc_id);
+        }
+    }
+
+    /// 这个文档是否还挂在某个分屏的标签栏上。
+    fn doc_is_open(&self, doc_id: &str) -> bool {
+        self.primary_pane.tabs.iter().any(|t| t.doc_id == doc_id)
+            || self.secondary_pane.tabs.iter().any(|t| t.doc_id == doc_id)
+    }
+
+    /// 彻底忘掉一个已关闭的文档：内存里的正文、标签栏之外的残留、磁盘上的热退出缓存。
+    ///
+    /// 只在"用户显式关标签"之后调用。切换工作区那种批量清空走的是 `close_doc`，
+    /// 不经过这里——否则一次误切换就会把一堆没保存的稿子连缓存一起清掉。
+    fn forget_doc(&mut self, doc_id: &str) {
+        let Some(doc) = self.doc_by_id(doc_id) else {
+            return;
+        };
+        let path = doc.path.clone();
+        // 未命名文档在文件树里有个占位节点；真实文件的节点属于文件树，得留着
+        let untitled = !Path::new(&path).is_file();
+
+        self.documents.retain(|d| d.id != doc_id);
+        if untitled {
+            self.tree
+                .retain(|node| node.doc_id.as_deref() != Some(doc_id));
+        } else {
+            self.pending_dirty_content.remove(&path);
+        }
+
+        backup::forget(&self.backup_dir, doc_id);
+        // 签名清空，让下一次 sync 立刻按新的文档集合重写索引
+        self.backup_signature.clear();
+        self.append_log(format!("[backup] 已丢弃 {doc_id} 的未保存缓存"));
     }
 
     pub fn toggle_pin_tab(&mut self, pane_id: PaneId, doc_id: &str) {
@@ -2557,7 +2595,9 @@ impl OxideApp {
 
     /// 用一份会话内容替换当前工作区。
     fn apply_workspace(&mut self, session: SessionFile, cx: &mut Context<Self>) {
-        // 先清空现有标签，避免新旧混在一起
+        // 先清空现有标签，避免新旧混在一起。
+        // 这里直接调窗格的 `close_doc` 而不是 `close_tab`：切工作区不等于"用户关掉了这些稿子"，
+        // 没保存的文档要留在内存和热退出缓存里，回来还能捞。
         for pane in [PaneId::Primary, PaneId::Secondary] {
             let ids: Vec<String> = match pane {
                 PaneId::Primary => self
@@ -2574,7 +2614,10 @@ impl OxideApp {
                     .collect(),
             };
             for id in ids {
-                self.close_tab(pane, &id);
+                match pane {
+                    PaneId::Primary => self.primary_pane.close_doc(&id),
+                    PaneId::Secondary => self.secondary_pane.close_doc(&id),
+                }
             }
         }
         self.session_cursors = session

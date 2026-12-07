@@ -48,6 +48,8 @@ Oxide 不是又一个基于 Electron 的编辑器。整个界面由 GPUI（Zed �
 - 会话恢复：工作区、标签、**每个标签各自的光标与滚动位置**、分屏布局
 - **未保存内容不丢**：`未命名-*.txt` 与有改动的文件每 2 秒写一份到配置目录的 `backup/`，
   下次启动自动恢复（带"已修改"标记，保存后缓存自动清掉）
+- **关掉的标签不会再回来**：手工关闭标签即视为丢弃，对应的缓存当场删除——
+  未命名标签不会一次比一次攒得多
 - 工作区文件 `.oxide-workspace`：把一套标签 + 光标 + 滚动存成文件，随时还原
 - 最近打开（落盘 8 条，命令面板里直接搜）
 - 自动编码与行尾检测（UTF-8/BOM/GB18030/GBK/UTF-16/Big5/Shift_JIS，无损切换）、`Ctrl+Shift+S` 另存为
@@ -127,7 +129,7 @@ cargo build --release -p oxide-desktop
 （Windows x64 / Linux x64 随 tag 发布；macOS arm64 由独立工作流在跑者可用时补进同一个 Release）。
 
 ```bash
-cargo test --workspace          # 138 个单测
+cargo test --workspace          # 139 个单测
 cargo fmt --all -- --check      # 格式检查
 ```
 
@@ -295,6 +297,8 @@ Three themes, switchable with `Ctrl+Alt+K`:
 - Session restore: workspace, tabs, **per-tab cursor and scroll position**, split layout
 - **Nothing unsaved is lost**: untitled buffers and dirty files are cached to `backup/` every two
   seconds and restored on next launch (still flagged as modified; the cache is dropped after saving)
+- **Closing a tab is final**: the buffer's cache is deleted the moment you close it, so untitled
+  tabs no longer pile up across restarts
 - Workspace files (`.oxide-workspace`): snapshot tabs + cursors + scroll into a file and restore later
 - Recent files (8 entries, persisted), encoding/line-ending detection
   (UTF-8/BOM/GB18030/GBK/UTF-16/Big5/Shift_JIS), Save As
@@ -361,7 +365,7 @@ cargo build --release -p oxide-desktop
 ```
 
 ```bash
-cargo test --workspace          # 138 unit tests
+cargo test --workspace          # 139 unit tests
 cargo fmt --all -- --check
 ```
 
