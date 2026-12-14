@@ -396,3 +396,34 @@ GPUI 源码里没找到 Tab 的绑定，属于框架内部行为，不去改依�
   正常改名+安装、拷贝失败时把旧文件改回去。
 - GUI 上的「工具 → 下载并安装更新」按钮没能点到（菜单比窗口高，末项被裁掉），
   但它调用的就是上面这些函数，机制层面已经验证。
+
+---
+
+## 十四、更新替换被占用（2026-12-14）
+
+**现象**（用户截图）：设置页「更新」显示
+`检查失败：文件操作失败: 把当前程序改名为 D://Soft//Oxide//oxide.exe.old 失败: 另一个程序正在使用此文件 (os error 32)`。
+
+**两个问题**
+
+1. **错误文案错位**：更新状态不分阶段，`apply_update` 的失败（下载/替换）也显示成「检查失败」。
+2. **单次 rename 太脆**：exe 被杀毒软件/资源管理器/另一个实例短暂持有（无 FILE_SHARE_DELETE）时
+   `rename → .old` 直接报 32，没有重试也没有退路，更新彻底失败。
+
+**改法**
+
+- `swap_exe`：对 32/33/5（共享冲突、锁冲突、拒绝访问）重试 8 次 ×120ms；拷贝失败会把旧文件改回去。
+- **暂存兜底**：`stage_pending` 把新 exe 留在 `%TEMP%/oxide-update/oxide.new.exe` 并写 `pending.txt`；
+  GUI 立即重启、退出旧进程；本次启动在开窗口之前 `apply_pending()` 把文件换掉并拉起新版本退出自己。
+  对用户来说只是「重启一下」，不再看到 os error 32。
+- `UpdateState` 拆成 `CheckFailed` / `InstallFailed` / `PendingRestart`，文案分别为
+  「检查失败：…」「安装失败：…」「更新已下载，下次启动时自动完成安装」。
+- 错误信息补上原因提示（被其它进程占用，常见于杀毒软件或另一个实例）。
+
+**验证**
+
+- 单测：`transient_io_codes_are_recognised`、`staged_update_is_installed_on_next_start`（全量 159 绿）。
+- 真实锁：Python `CreateFileW(GENERIC_READ, share=READ|WRITE)` 持有 exe（能运行、不能改名）→
+  0.1.0 跑 `--apply-update`：重试约 1 秒后报「已暂存 v0.2.1」；释放锁后启动 exe，
+  目录里 72MB debug 版被换成 35.6MB release 版，暂存文件与 `.old` 均被清掉，新进程运行。
+- 注意：用户机器上的 v0.2.0 仍是旧更新器，需要手动替换一次（或装修好的版本）之后才能享受兜底。

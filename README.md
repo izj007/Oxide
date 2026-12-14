@@ -110,7 +110,8 @@ Oxide 不是又一个基于 Electron 的编辑器。整个界面由 GPUI（Zed �
 **更新与分发**
 
 - **自动更新**：启动 3 秒后查 GitHub Releases，发现新版本会在状态栏提示；设置 → 更新里可一键下载、
-  替换当前 exe 并重启（替换前会把未保存内容和会话落盘）
+  替换当前 exe 并重启（替换前会把未保存内容和会话落盘）。exe 被占用（杀软/另一个实例）时自动重试，
+  仍不行就先暂存，下次启动时自动完成替换
 - **镜像支持**：设置里可填下载镜像前缀（如 `https://ghfast.top/`）与 API 代理地址，国内网络也能更新
 
 **系统集成**
@@ -141,7 +142,7 @@ cargo build --release -p oxide-desktop
 （Windows x64 / Linux x64 随 tag 发布；macOS arm64 由独立工作流在跑者可用时补进同一个 Release）。
 
 ```bash
-cargo test --workspace          # 157 个单测
+cargo test --workspace          # 159 个单测
 cargo fmt --all -- --check      # 格式检查
 ```
 
@@ -391,7 +392,7 @@ cargo build --release -p oxide-desktop
 ```
 
 ```bash
-cargo test --workspace          # 157 unit tests
+cargo test --workspace          # 159 unit tests
 cargo fmt --all -- --check
 ```
 
