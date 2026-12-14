@@ -372,3 +372,18 @@ GPUI 源码里没找到 Tab 的绑定，属于框架内部行为，不去改依�
 
 **验证**：行首按 Tab → 4 空格缩进；行内按 Tab → 在光标处插入；`indent_lines`/`outdent_lines`
 补了 4 个单测（整行覆盖、空行不补缩进、反缩进、顶格不 panic），全量 154 绿。
+
+---
+
+## 十三、自动更新解析失败（2026-12-14）
+
+**现象**：`oxide.exe --update-test` 报
+`解析响应失败: invalid type: null, expected a string at line 1 column 3502`。
+
+**根因**：`Release.name` / `Release.body` 写成了 `String` + `#[serde(default)]`。
+`default` 只在**字段缺失**时生效，GitHub 对没设标题的 release 会返回显式的 `"name": null`，
+反序列化直接失败 —— 也就是说 **0.2.0 的自动更新一次都没成功过**。
+
+**修复**：两个字段改成 `Option<String>`；补 `release_with_null_name_parses` 回归测试（含 null 的真实 JSON）。
+
+**验证**：修复后 `--update-test` 正常输出 `最新 v0.2.1 · 选中资产 Oxide-windows-x64.zip`。

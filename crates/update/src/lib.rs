@@ -81,10 +81,14 @@ pub struct Asset {
 #[derive(Debug, Clone, Deserialize)]
 pub struct Release {
     pub tag_name: String,
+    // 注意：GitHub 对没设置标题的 release 会返回 `"name": null`，
+    // 而 `#[serde(default)]` 只在"字段缺失"时生效，遇到显式 null 会报
+    // `invalid type: null, expected a string` —— 自动更新曾因此全线失败。
+    // 所以这两个字段必须用 Option。
     #[serde(default)]
-    pub name: String,
+    pub name: Option<String>,
     #[serde(default)]
-    pub body: String,
+    pub body: Option<String>,
     #[serde(default)]
     pub assets: Vec<Asset>,
 }
@@ -347,5 +351,27 @@ mod tests {
         assert!(extract_binary(&other, &dir.join("none")).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// GitHub 对没设标题的 release 返回 `"name": null`，这里必须能解析。
+    #[test]
+    fn release_with_null_name_parses() {
+        let json = r#"{
+            "tag_name": "v0.2.1",
+            "name": null,
+            "body": null,
+            "assets": [
+                {
+                    "name": "Oxide-windows-x64.zip",
+                    "browser_download_url": "https://example.com/a.zip",
+                    "size": 100
+                }
+            ]
+        }"#;
+        let release: Release = serde_json::from_str(json).expect("null 字段也要能解析");
+        assert_eq!(release.tag_name, "v0.2.1");
+        assert!(release.name.is_none());
+        assert_eq!(release.assets.len(), 1);
+        assert!(is_newer("0.2.0", &release.tag_name));
     }
 }
