@@ -6598,11 +6598,10 @@ impl OxideApp {
         if mods.control || mods.platform || mods.alt {
             return;
         }
-        // 焦点不在编辑器（在 Input / 终端 / 其它控件上）就不抢
-        if !self.focus_handle.is_focused(window)
-            || self.terminal_active
-            || self.terminal_has_focus(window)
-        {
+        // 焦点不在编辑器（在 Input / 终端 / 其它控件上）就不抢。
+        // 注意不能写 terminal_has_focus()：它把视图根焦点也算进去（终端和编辑器共用一个句柄），
+        // 在编辑器里恒为 true，会把 Tab 自己挡掉；区分终端靠 terminal_active。
+        if !self.focus_handle.is_focused(window) || self.terminal_active {
             return;
         }
         if self.hex.is_some()
@@ -6657,10 +6656,7 @@ impl OxideApp {
         if mods.control || mods.platform || mods.alt {
             return;
         }
-        if !self.focus_handle.is_focused(window)
-            || self.terminal_active
-            || self.terminal_has_focus(window)
-        {
+        if !self.focus_handle.is_focused(window) || self.terminal_active {
             return;
         }
         if self.hex.is_some()
