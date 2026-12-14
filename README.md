@@ -50,6 +50,8 @@ Oxide 不是又一个基于 Electron 的编辑器。整个界面由 GPUI（Zed �
   下次启动自动恢复（带"已修改"标记，保存后缓存自动清掉）
 - **关掉的标签不会再回来**：手工关闭标签即视为丢弃，对应的缓存当场删除——
   未命名标签不会一次比一次攒得多
+- **Tab 缩进**：光标处插入一个缩进单元（写首行缩进直接按 Tab），`Shift+Tab` 反缩进当前行，
+  选中多行时整体缩进/反缩进
 - **自动换行**（默认开，视图 → 自动换行）：长行按字符列折行显示，CJK 按两列算；
   关掉换行时正文可横向滚动，行号槽固定在左侧不跟着跑
 - **拖选自动滚动**：拖到视口上下边缘之外会持续滚动，能一次性选到屏幕外的内容
@@ -139,7 +141,7 @@ cargo build --release -p oxide-desktop
 （Windows x64 / Linux x64 随 tag 发布；macOS arm64 由独立工作流在跑者可用时补进同一个 Release）。
 
 ```bash
-cargo test --workspace          # 150 个单测
+cargo test --workspace          # 154 个单测
 cargo fmt --all -- --check      # 格式检查
 ```
 
@@ -309,6 +311,8 @@ Three themes, switchable with `Ctrl+Alt+K`:
   seconds and restored on next launch (still flagged as modified; the cache is dropped after saving)
 - **Closing a tab is final**: the buffer's cache is deleted the moment you close it, so untitled
   tabs no longer pile up across restarts
+- **Tab indents**: inserts one indent unit at the caret (Tab at line start is first-line indent);
+  `Shift+Tab` outdents the current line, and a multi-line selection indents as a block
 - **Word wrap** (on by default, View → Word Wrap): long lines fold at a column count, CJK counts as
   two; with wrap off the text scrolls horizontally and the gutter stays pinned
 - **Drag auto-scroll**: dragging past the top/bottom edge keeps scrolling, so you can select well
@@ -386,7 +390,7 @@ cargo build --release -p oxide-desktop
 ```
 
 ```bash
-cargo test --workspace          # 150 unit tests
+cargo test --workspace          # 154 unit tests
 cargo fmt --all -- --check
 ```
 

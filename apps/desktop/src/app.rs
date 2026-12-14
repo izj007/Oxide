@@ -818,6 +818,8 @@ pub struct OxideApp {
     pub update_mirror_input: Entity<InputState>,
     /// 上次写缓存时的内容签名，用来避免每帧都重写文件。
     pub backup_signature: String,
+    /// Tab 的 keydown 已经处理过（keyup 据此跳过，避免重复缩进）。
+    pub tab_down_handled: bool,
     /// 自动换行的视觉行布局缓存（按文档 + 版本 + 列数失效）。
     pub wrap_cache: std::cell::RefCell<std::collections::HashMap<String, WrapCache>>,
     /// 恢复"有未保存改动的真实文件"时，等文件加载完再覆盖正文。
@@ -1355,6 +1357,7 @@ impl OxideApp {
             update_mirror_input,
             backup_signature: String::new(),
             wrap_cache: std::cell::RefCell::new(std::collections::HashMap::new()),
+            tab_down_handled: false,
             pending_dirty_content: std::collections::HashMap::new(),
             hex: None,
             hex_scroll: ScrollHandle::new(),
@@ -6460,6 +6463,193 @@ impl OxideApp {
             || self.mcp_approval.is_some()
     }
 
+    /// Tab 的编辑动作：整块缩进 / 反缩进 / 在光标处插入一个缩进单元。
+    ///
+    /// 单独抽出来是因为 **Tab 的 keydown 会被 GPUI 的焦点导航吃掉**（实测同一个窗口里
+    /// `a`、`f1` 的 keydown 都能到，唯独 `tab` 到不了，而它的 keyup 能到）。
+    /// 所以除了按键分发，keyup 那条路也要能直接调用这里，否则编辑器里 Tab 永远没反应。
+    pub fn apply_tab(&mut self, shift: bool) -> bool {
+        let Some(doc_id) = self.active_doc_id().map(ToOwned::to_owned) else {
+            return false;
+        };
+        let Some(doc) = self.documents.iter().find(|d| d.id == doc_id).cloned() else {
+            return false;
+        };
+        if doc.is_large() || doc.read_only {
+            return false;
+        }
+        let indent = self.indent_unit();
+
+        // 多光标：每个光标处都插一个缩进单元
+        if !shift && !self.extra_cursors.is_empty() {
+            return self.apply_multi_cursor_edit(EditOp::Insert(indent.clone()));
+        }
+
+        let pane_line = self.active_pane().cursor_line;
+        let pane_col = self.active_pane().cursor_col;
+        let byte_idx = pos_to_byte(&doc.content, TextPos::new(pane_line, pane_col));
+        let picked = self.selection_for_doc(&doc_id).filter(|s| !s.is_empty());
+
+        // 无选区 + Tab：在光标处插入缩进（写首行缩进、对齐都走这条，和打字一样能撤销）
+        if picked.is_none() && !shift {
+            self.commit_text(&indent);
+            return true;
+        }
+
+        let (from, to) = match picked {
+            Some(sel) => {
+                let (a, b) = sel.ordered();
+                (pos_to_byte(&doc.content, a), pos_to_byte(&doc.content, b))
+            }
+            None => (byte_idx, byte_idx),
+        };
+        let next = if shift {
+            outdent_lines(&doc.content, from, to, self.settings.tab_size)
+        } else {
+            indent_lines(&doc.content, from, to, &indent)
+        };
+        if next == doc.content {
+            return true;
+        }
+
+        let first_line = byte_to_pos(&doc.content, from).line.max(1);
+        let last_line = byte_to_pos(&doc.content, to).line.max(1);
+        if let Some(target) = self.doc_by_id_mut(&doc_id) {
+            let _ = target.apply_edit(next.clone());
+        }
+        let next_lines: Vec<&str> = next.split('\n').collect();
+        let last_len = next_lines
+            .get(last_line - 1)
+            .map(|l| l.chars().count())
+            .unwrap_or(0);
+        if self.has_selection() {
+            // 选区按"整行"重新框住，和 VS Code 缩进后的观感一致
+            let anchor = TextPos::new(first_line, 1);
+            let head = TextPos::new(last_line, last_len + 1);
+            self.selection = Some(Selection {
+                doc_id: doc_id.clone(),
+                anchor,
+                head,
+            });
+            self.set_caret(head);
+        } else {
+            let delta = if shift {
+                -(pane_col.saturating_sub(1).min(self.settings.tab_size) as isize)
+            } else {
+                indent.chars().count() as isize
+            };
+            let col = (pane_col as isize + delta).clamp(1, last_len as isize + 1) as usize;
+            self.set_caret(TextPos::new(pane_line, col));
+        }
+        true
+    }
+
+    /// 捕获阶段的 Tab 处理。
+    ///
+    /// 只接管"编辑器本体有焦点"的情况：输入框（查找/替换/命令面板）、终端、十六进制视图、
+    /// 各种弹层都要用 Tab 做自己的事，所以它们有焦点时直接放行。
+    fn handle_tab_capture(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut gpui_kit::Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.keystroke.key != "tab" {
+            return;
+        }
+        let mods = &event.keystroke.modifiers;
+        if mods.control || mods.platform || mods.alt {
+            return;
+        }
+        // 焦点不在编辑器（在 Input / 终端 / 其它控件上）就不抢
+        if !self.focus_handle.is_focused(window)
+            || self.terminal_active
+            || self.terminal_has_focus(window)
+        {
+            return;
+        }
+        if self.hex.is_some()
+            || self.palette_open
+            || self.goto_line_open
+            || self.summary_modal_open
+            || self.open_path_open
+            || self.encoding_modal_open
+            || self.mcp_approval.is_some()
+        {
+            return;
+        }
+        let doc_id = self.active_doc_id().unwrap_or("").to_string();
+        // 设置页是渲染出来的虚拟文档，不能往里插字符
+        if doc_id.is_empty() || doc_id == SETTINGS_DOC_ID {
+            return;
+        }
+        // 补全浮层开着时，Tab 是"接受补全"
+        if self.completion.is_some() {
+            self.apply_completion(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.apply_tab(event.keystroke.modifiers.shift) {
+            self.tab_down_handled = true;
+            self.ensure_cursor_visible();
+            cx.stop_propagation();
+            cx.notify();
+        }
+    }
+
+    /// Tab 的 keyup 兜底。
+    ///
+    /// GPUI 会把 Tab 的 keydown 当成焦点导航吃掉（同窗口 `a` / `f1` 的 keydown 都能到，
+    /// `tab` 到不了），但 keyup 会正常分发。缩进改在抬起时执行：
+    /// 手感上察觉不到，且只在 keydown 没处理过时才动手，避免将来 GPUI 修了之后缩进两次。
+    fn handle_tab_key_up(
+        &mut self,
+        event: &gpui_kit::KeyUpEvent,
+        window: &mut gpui_kit::Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.keystroke.key != "tab" {
+            return;
+        }
+        // keydown 已经处理过（可能发生在 focus 正确的窗口上），这里只清标记
+        if self.tab_down_handled {
+            self.tab_down_handled = false;
+            return;
+        }
+        let mods = &event.keystroke.modifiers;
+        if mods.control || mods.platform || mods.alt {
+            return;
+        }
+        if !self.focus_handle.is_focused(window)
+            || self.terminal_active
+            || self.terminal_has_focus(window)
+        {
+            return;
+        }
+        if self.hex.is_some()
+            || self.palette_open
+            || self.goto_line_open
+            || self.summary_modal_open
+            || self.open_path_open
+            || self.encoding_modal_open
+            || self.mcp_approval.is_some()
+        {
+            return;
+        }
+        let doc_id = self.active_doc_id().unwrap_or("").to_string();
+        if doc_id.is_empty() || doc_id == SETTINGS_DOC_ID {
+            return;
+        }
+        if self.completion.is_some() {
+            self.apply_completion(cx);
+            return;
+        }
+        if self.apply_tab(mods.shift) {
+            self.ensure_cursor_visible();
+            cx.notify();
+        }
+    }
+
     fn handle_key_down(
         &mut self,
         event: &KeyDownEvent,
@@ -7173,53 +7363,7 @@ impl OxideApp {
                 changed = true;
             }
         } else if key == "tab" {
-            // 有选区 → 整体缩进/反缩进所选行；单光标 → 插入一个缩进单元（Shift 反向）
-            let shift_key = event.keystroke.modifiers.shift;
-            let indent = self.indent_unit();
-            let (from, to) = match self.selection_for_doc(doc_id).filter(|s| !s.is_empty()) {
-                Some(sel) => {
-                    let (a, b) = sel.ordered();
-                    (pos_to_byte(&doc.content, a), pos_to_byte(&doc.content, b))
-                }
-                None => (byte_idx, byte_idx),
-            };
-            let next = if shift_key {
-                outdent_lines(&doc.content, from, to, self.settings.tab_size)
-            } else {
-                indent_lines(&doc.content, from, to, &indent)
-            };
-            if next != doc.content {
-                let first_line = byte_to_pos(&doc.content, from).line.max(1);
-                let last_line = byte_to_pos(&doc.content, to).line.max(1);
-                if let Some(target) = self.doc_by_id_mut(doc_id) {
-                    let _ = target.apply_edit(next.clone());
-                }
-                let next_lines: Vec<&str> = next.split('\n').collect();
-                let last_len = next_lines
-                    .get(last_line - 1)
-                    .map(|l| l.chars().count())
-                    .unwrap_or(0);
-                if self.has_selection() {
-                    // 选区按"整行"重新框住，和 VS Code 缩进后的观感一致
-                    let anchor = TextPos::new(first_line, 1);
-                    let head = TextPos::new(last_line, last_len + 1);
-                    self.selection = Some(Selection {
-                        doc_id: doc_id.to_string(),
-                        anchor,
-                        head,
-                    });
-                    self.set_caret(head);
-                } else {
-                    let delta = if shift_key {
-                        -((char_col).min(self.settings.tab_size) as isize)
-                    } else {
-                        indent.chars().count() as isize
-                    };
-                    let col = (pane_col as isize + delta).clamp(1, last_len as isize + 1) as usize;
-                    self.set_caret(TextPos::new(pane_line, col));
-                }
-            }
-            return true;
+            return self.apply_tab(event.keystroke.modifiers.shift);
         } else if !self.ime_registered
             && let Some(ch_str) = &event.keystroke.key_char
             && !ch_str.chars().any(char::is_control)
@@ -7286,6 +7430,10 @@ impl Render for OxideApp {
         div()
             .id("oxide-root")
             .track_focus(&self.focus_handle)
+            // Tab 在冒泡阶段会被输入处理链吃掉（查找栏的注释里记过这个坑），
+            // 只能在捕获阶段先接住，否则编辑器里按 Tab 永远不缩进。
+            .capture_key_down(cx.listener(Self::handle_tab_capture))
+            .on_key_up(cx.listener(Self::handle_tab_key_up))
             .on_key_down(cx.listener(Self::handle_key_down))
             // 拖拽经过窗口时给个"可放置"的高亮
             .on_drag_move::<gpui_kit::ExternalPaths>(cx.listener(

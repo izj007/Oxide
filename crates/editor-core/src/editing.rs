@@ -582,4 +582,35 @@ mod tests {
         // 到尾后回到开头
         assert_eq!(find_next_occurrence(text, "foo", 9), Some(0));
     }
+
+    #[test]
+    fn indent_lines_covers_every_selected_line() {
+        let text = "a\nbb\nccc";
+        // 从第 1 行中间到第 3 行中间：两端所在行都要缩进
+        let out = indent_lines(text, 0, text.len() - 1, "    ");
+        assert_eq!(out, "    a\n    bb\n    ccc");
+    }
+
+    #[test]
+    fn indent_lines_skips_empty_lines() {
+        let text = "a\n\nb";
+        let out = indent_lines(text, 0, text.len(), "\t");
+        // 空行不补缩进，否则反复缩进会留下一堆尾随空白
+        assert_eq!(out, "\ta\n\n\tb");
+    }
+
+    #[test]
+    fn outdent_lines_drops_one_level() {
+        let text = "    a\n\tb\n  c";
+        let out = outdent_lines(text, 0, text.len(), 4);
+        // 4 空格 → 去掉 4；Tab → 去掉一个 Tab；2 空格 → 只去掉现有的 2 个
+        assert_eq!(out, "a\nb\nc");
+    }
+
+    #[test]
+    fn outdent_lines_never_panics_on_flush_left_line() {
+        let text = "a\n  b";
+        let out = outdent_lines(text, 0, text.len(), 4);
+        assert_eq!(out, "a\nb");
+    }
 }

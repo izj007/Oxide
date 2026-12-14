@@ -78,7 +78,7 @@ impl OxideApp {
     }
 
     /// 提交输入：替换选区/组字后插入文本。
-    fn commit_text(&mut self, text: &str) {
+    pub(crate) fn commit_text(&mut self, text: &str) {
         // 排查输入法问题时用：设置 OXIDE_TRACE_INPUT=1 会把每次提交写到临时文件。
         if std::env::var_os("OXIDE_TRACE_INPUT").is_some() {
             use std::io::Write as _;
