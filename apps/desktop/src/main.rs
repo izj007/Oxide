@@ -91,6 +91,14 @@ fn main() {
                 return;
             }
 
+            // 无界面执行更新：`--apply-update`，走和生产一样的"下载→解包→替换"，
+            // 但不重启；下次启动就是新版本。给脚本/排查用。
+            if std::env::args().any(|a| a == "--apply-update") {
+                apply_update_cli();
+                cx.quit();
+                return;
+            }
+
             // 无界面更新自检：`--update-test`，打印版本比较与挑中的资产
             if std::env::args().any(|a| a == "--update-test") {
                 update_self_test();
@@ -360,6 +368,76 @@ fn update_self_test() {
             }
         }
         Err(err) => cli_out(&format!("[update-test] 检查失败: {err}")),
+    }
+}
+
+/// 无界面执行一次更新（`--apply-update`）。
+///
+/// 复用 GUI 里的同一套函数：`latest` → 挑资产 → `download` → `extract_binary` →
+/// `replace_current_exe`（把自己改名成 `.old` 再拷新的）。唯一不做的是自动重启，
+/// 因为命令行场景下调用方往往就是脚本，由它决定什么时候再启动。
+fn apply_update_cli() {
+    let settings_path = app::default_settings_path();
+    let mut settings = oxide_core::EditorSettings::default();
+    let _ = oxide_core::settings_io::load_from(&settings_path, &mut settings);
+    let config = oxide_update::Config {
+        api_base: settings.update_api.clone(),
+        mirror: settings.update_mirror.clone(),
+    };
+    let current = env!("CARGO_PKG_VERSION");
+    cli_out(&format!("[apply-update] 当前 v{current}"));
+
+    let release = match oxide_update::latest(&config) {
+        Ok(release) => release,
+        Err(err) => {
+            cli_out(&format!("[apply-update] 检查失败: {err}"));
+            return;
+        }
+    };
+    if !oxide_update::is_newer(current, &release.tag_name) {
+        cli_out(&format!(
+            "[apply-update] 已是最新（{}），无需更新",
+            release.tag_name
+        ));
+        return;
+    }
+    let Some(asset) = oxide_update::asset_for_current_platform(&release) else {
+        cli_out(&format!(
+            "[apply-update] {} 没有当前平台的包",
+            release.tag_name
+        ));
+        return;
+    };
+    cli_out(&format!(
+        "[apply-update] 下载 {}（{} KB）",
+        asset.name,
+        asset.size / 1024
+    ));
+
+    let dir = std::env::temp_dir().join("oxide-update");
+    let zip = dir.join("package.zip");
+    if let Err(err) = oxide_update::download(&config, asset, &zip) {
+        cli_out(&format!("[apply-update] 下载失败: {err}"));
+        return;
+    }
+    let new_name = if cfg!(windows) {
+        "oxide.new.exe"
+    } else {
+        "oxide.new"
+    };
+    let extracted = match oxide_update::extract_binary(&zip, &dir.join(new_name)) {
+        Ok(path) => path,
+        Err(err) => {
+            cli_out(&format!("[apply-update] 解包失败: {err}"));
+            return;
+        }
+    };
+    match oxide_update::replace_current_exe(&extracted) {
+        Ok(path) => cli_out(&format!(
+            "[apply-update] 已替换为 {}：下次启动即为新版本",
+            path.display()
+        )),
+        Err(err) => cli_out(&format!("[apply-update] 替换失败: {err}")),
     }
 }
 

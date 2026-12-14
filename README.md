@@ -141,7 +141,7 @@ cargo build --release -p oxide-desktop
 （Windows x64 / Linux x64 随 tag 发布；macOS arm64 由独立工作流在跑者可用时补进同一个 Release）。
 
 ```bash
-cargo test --workspace          # 154 个单测
+cargo test --workspace          # 157 个单测
 cargo fmt --all -- --check      # 格式检查
 ```
 
@@ -158,6 +158,7 @@ GUI 里点不出来的链路，这些入口能断言（输出同时写入 `%TEMP
 | `oxide.exe --run "<cmd>"` | 启动后直接在终端执行一条命令 |
 | `oxide.exe --shell-test` | 打印右键菜单注册状态与指向 |
 | `oxide.exe --update-test` | 查一次 GitHub 最新 Release，打印版本比较与挑中的安装包（网络不通也会打印原因） |
+| `oxide.exe --apply-update` | 无界面执行更新：下载 → 解包 → 原地替换（不重启，下次启动即新版本），给脚本/排查用 |
 | `oxide.exe --register-shell-menu` / `--unregister-shell-menu` | 无界面注册 / 移除右键菜单 |
 
 ### 快捷键（节选）
@@ -390,7 +391,7 @@ cargo build --release -p oxide-desktop
 ```
 
 ```bash
-cargo test --workspace          # 154 unit tests
+cargo test --workspace          # 157 unit tests
 cargo fmt --all -- --check
 ```
 

@@ -386,4 +386,13 @@ GPUI 源码里没找到 Tab 的绑定，属于框架内部行为，不去改依�
 
 **修复**：两个字段改成 `Option<String>`；补 `release_with_null_name_parses` 回归测试（含 null 的真实 JSON）。
 
-**验证**：修复后 `--update-test` 正常输出 `最新 v0.2.1 · 选中资产 Oxide-windows-x64.zip`。
+**验证（0.2.1 正式包实测）**
+
+- `--update-test`：`当前 v0.1.0 · 最新 v0.2.1 · 是否更新 true · 选中资产 Oxide-windows-x64.zip（12341 KB）`
+- 新增 `--apply-update`（无界面走同一套链路，不重启）：拿 0.1.0 跑一次
+  → 下载 12.3 MB → 解包 → 原地替换。结果：目录里 `oxide.exe` 从 72 MB(debug) 变成 35.6 MB(release)，
+  `oxide.exe.old` 保留旧文件；再对替换后的 exe 跑 `--update-test` 输出 **当前 v0.2.1**。
+- `swap_exe` 从 `replace_current_exe` 里抽出来（带路径参数才能单测），补两个单测：
+  正常改名+安装、拷贝失败时把旧文件改回去。
+- GUI 上的「工具 → 下载并安装更新」按钮没能点到（菜单比窗口高，末项被裁掉），
+  但它调用的就是上面这些函数，机制层面已经验证。

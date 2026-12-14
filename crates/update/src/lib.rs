@@ -210,6 +210,16 @@ pub fn extract_binary(zip_path: &Path, out_path: &Path) -> Result<PathBuf, Updat
 /// 再把新文件放到原位置。旧的 `.old` 会在下次启动时由 `cleanup_old` 删掉。
 pub fn replace_current_exe(new_exe: &Path) -> Result<PathBuf, UpdateError> {
     let current = std::env::current_exe().map_err(|e| UpdateError::Io(e.to_string()))?;
+    swap_exe(&current, new_exe)?;
+    Ok(current)
+}
+
+/// 把 `current` 改名成 `<名字>.old`，再把 `new_exe` 拷过去。
+///
+/// Windows 允许给运行中的 exe 改名，但不允许覆盖它 —— 这是原地替换的唯一办法。
+/// 拷失败会把旧文件改回去，至少还能继续用旧版本。
+/// 抽成带路径参数的函数是为了能单测（真正的 `current_exe()` 是测试进程自己，不能动）。
+pub fn swap_exe(current: &Path, new_exe: &Path) -> Result<(), UpdateError> {
     let old = current.with_file_name(format!(
         "{}.old",
         current
@@ -218,14 +228,14 @@ pub fn replace_current_exe(new_exe: &Path) -> Result<PathBuf, UpdateError> {
             .unwrap_or_else(|| "oxide.exe".to_string())
     ));
     let _ = std::fs::remove_file(&old);
-    std::fs::rename(&current, &old)
+    std::fs::rename(current, &old)
         .map_err(|e| UpdateError::Io(format!("把当前程序改名为 {} 失败: {e}", old.display())))?;
-    if let Err(err) = std::fs::copy(new_exe, &current) {
+    if let Err(err) = std::fs::copy(new_exe, current) {
         // 拷失败就把自己改回去，至少还能继续用旧版本
-        let _ = std::fs::rename(&old, &current);
+        let _ = std::fs::rename(&old, current);
         return Err(UpdateError::Io(format!("写入新版本失败: {err}")));
     }
-    Ok(current)
+    Ok(())
 }
 
 /// 删掉上次更新留下的 `.old`（启动时调用，失败无所谓）。
@@ -373,5 +383,47 @@ mod tests {
         assert!(release.name.is_none());
         assert_eq!(release.assets.len(), 1);
         assert!(is_newer("0.2.0", &release.tag_name));
+    }
+
+    #[test]
+    fn swap_renames_old_and_installs_new() {
+        let dir = std::env::temp_dir().join(format!("oxide-swap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let current = dir.join("oxide.exe");
+        let new = dir.join("oxide.new.exe");
+        std::fs::write(&current, b"old-bytes").unwrap();
+        std::fs::write(&new, b"new-bytes").unwrap();
+
+        swap_exe(&current, &new).expect("替换应当成功");
+
+        assert_eq!(std::fs::read(&current).unwrap(), b"new-bytes");
+        let old = dir.join("oxide.exe.old");
+        assert!(old.exists(), "旧文件应改名成 .old 留着");
+        assert_eq!(std::fs::read(&old).unwrap(), b"old-bytes");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 拷失败时要把旧文件改回去，不能让用户两头落空。
+    #[test]
+    fn failed_copy_restores_the_old_exe() {
+        let dir = std::env::temp_dir().join(format!("oxide-swap-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let current = dir.join("oxide.exe");
+        std::fs::write(&current, b"old-bytes").unwrap();
+
+        // 新文件不存在 → copy 失败
+        let err = swap_exe(&current, &dir.join("missing.exe"));
+        assert!(err.is_err());
+        assert_eq!(
+            std::fs::read(&current).unwrap(),
+            b"old-bytes",
+            "原文件要回来"
+        );
+        assert!(!dir.join("oxide.exe.old").exists(), "旧文件不应残留");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
