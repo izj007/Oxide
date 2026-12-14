@@ -121,6 +121,19 @@ fn main() {
                 return;
             }
 
+            // 上次更新因为 exe 被占用而暂存了新版本：上个进程刚退出、占用已释放，
+            // 在开窗口之前先把文件换掉并直接拉起新版本，用户只会看到应用重启了一次。
+            if oxide_update::has_pending() {
+                match oxide_update::apply_pending() {
+                    Ok(path) => {
+                        let _ = std::process::Command::new(&path).spawn();
+                        cx.quit();
+                        return;
+                    }
+                    Err(err) => cli_out(&format!("[update] 启动时安装暂存的更新失败: {err}")),
+                }
+            }
+
             let window_options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
@@ -414,7 +427,7 @@ fn apply_update_cli() {
         asset.size / 1024
     ));
 
-    let dir = std::env::temp_dir().join("oxide-update");
+    let dir = oxide_update::pending_dir();
     let zip = dir.join("package.zip");
     if let Err(err) = oxide_update::download(&config, asset, &zip) {
         cli_out(&format!("[apply-update] 下载失败: {err}"));
@@ -437,7 +450,18 @@ fn apply_update_cli() {
             "[apply-update] 已替换为 {}：下次启动即为新版本",
             path.display()
         )),
-        Err(err) => cli_out(&format!("[apply-update] 替换失败: {err}")),
+        Err(err) => {
+            // 被占用时和 GUI 走同一条兜底：暂存起来，下次启动先换文件
+            match oxide_update::stage_pending(&extracted, &release.tag_name) {
+                Ok(_) => cli_out(&format!(
+                    "[apply-update] 当场替换失败（{err}），已暂存 {}：下次启动会自动安装",
+                    release.tag_name
+                )),
+                Err(stage_err) => cli_out(&format!(
+                    "[apply-update] 替换失败: {err}（暂存也失败: {stage_err}）"
+                )),
+            }
+        }
     }
 }
 

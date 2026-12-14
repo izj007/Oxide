@@ -380,6 +380,13 @@ pub struct WrapCache {
     layout: std::rc::Rc<crate::ui::wrap::WrapLayout>,
 }
 
+/// 后台更新任务的结果：当场替换成功，还是暂存等下次启动。
+enum ApplyOutcome {
+    Installed(std::path::PathBuf),
+    /// 当场替换失败的原因（新版本已暂存）
+    Staged(oxide_update::UpdateError),
+}
+
 /// 自动更新的状态机。
 #[derive(Debug, Clone)]
 pub enum UpdateState {
@@ -398,7 +405,12 @@ pub enum UpdateState {
     Downloading,
     /// 已替换，等待重启
     Ready,
-    Failed(String),
+    /// 新版本已下载但当场替换被占用，已暂存——下次启动时自动换好
+    PendingRestart,
+    /// 检查更新失败（网络 / 解析）
+    CheckFailed(String),
+    /// 下载、解包或替换失败
+    InstallFailed(String),
 }
 
 impl UpdateState {
@@ -410,7 +422,9 @@ impl UpdateState {
             UpdateState::Available { tag, .. } => format!("发现新版本 {tag}"),
             UpdateState::Downloading => "正在下载更新…".to_string(),
             UpdateState::Ready => "更新已就绪，即将重启".to_string(),
-            UpdateState::Failed(err) => format!("检查失败：{err}"),
+            UpdateState::PendingRestart => "更新已下载，下次启动时自动完成安装".to_string(),
+            UpdateState::CheckFailed(err) => format!("检查失败：{err}"),
+            UpdateState::InstallFailed(err) => format!("安装失败：{err}"),
         }
     }
 
@@ -4245,7 +4259,7 @@ impl OxideApp {
                                     );
                                 }
                                 None => {
-                                    this.update_state = UpdateState::Failed(format!(
+                                    this.update_state = UpdateState::CheckFailed(format!(
                                         "{} 没有当前平台的安装包",
                                         release.tag_name
                                     ));
@@ -4258,7 +4272,7 @@ impl OxideApp {
                         }
                     }
                     Err(err) => {
-                        this.update_state = UpdateState::Failed(err.to_string());
+                        this.update_state = UpdateState::CheckFailed(err.to_string());
                         this.append_log(format!("[update] 检查失败: {err}"));
                     }
                 }
@@ -4272,6 +4286,9 @@ impl OxideApp {
     /// 下载并安装更新，然后重启。
     ///
     /// 重启前会把未保存内容写进缓存、会话写盘——更新不该让用户丢东西。
+    /// 当场替换 exe 可能被杀毒软件/另一个实例短暂占用：替换在后台重试几次，
+    /// 仍不行就把新 exe 暂存，重启后由启动流程先换文件再拉起新版本——对用户来说
+    /// 都是"重启一下就好了"，而不是弹一段 os error 32。
     pub fn apply_update(&mut self, cx: &mut Context<Self>) {
         let UpdateState::Available { tag, asset } = self.update_state.clone() else {
             self.notify_status("没有可安装的更新，先点「检查更新」", cx);
@@ -4289,8 +4306,9 @@ impl OxideApp {
         cx.notify();
 
         let cfg = self.update_config();
+        let task_tag = tag.clone();
         let task = cx.background_executor().spawn(async move {
-            let dir = std::env::temp_dir().join("oxide-update");
+            let dir = oxide_update::pending_dir();
             let zip = dir.join("package.zip");
             oxide_update::download(&cfg, &asset, &zip)?;
             let exe_name = if cfg!(windows) {
@@ -4299,38 +4317,57 @@ impl OxideApp {
                 "oxide.new"
             };
             let extracted = oxide_update::extract_binary(&zip, &dir.join(exe_name))?;
-            oxide_update::replace_current_exe(&extracted)
+            match oxide_update::replace_current_exe(&extracted) {
+                Ok(path) => Ok(ApplyOutcome::Installed(path)),
+                Err(err) => {
+                    // 立刻替换没成功（多半是文件被占用）：暂存新版本，重启后安装
+                    match oxide_update::stage_pending(&extracted, &task_tag) {
+                        Ok(_) => Ok(ApplyOutcome::Staged(err)),
+                        Err(_) => Err(err),
+                    }
+                }
+            }
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
-            this.update(cx, |this, cx| {
-                match result {
-                    Ok(new_exe) => {
-                        this.update_state = UpdateState::Ready;
-                        this.append_log(format!(
-                            "[update] 已替换为 {tag}，重启后生效（{}）",
-                            new_exe.display()
-                        ));
-                        // 重启前再存一次：会话 + 未保存内容
-                        this.sync_backups();
-                        let snapshot = this.session_snapshot();
-                        let _ = std::fs::write(&this.session_path, snapshot);
-                        if let Ok(exe) = std::env::current_exe() {
-                            let _ = std::process::Command::new(exe).spawn();
-                        }
-                        cx.quit();
-                    }
-                    Err(err) => {
-                        this.update_state = UpdateState::Failed(err.to_string());
-                        this.append_log(format!("[update] 安装失败: {err}"));
-                        this.notify_status("更新失败，详见输出面板", cx);
-                        cx.notify();
-                    }
+            this.update(cx, |this, cx| match result {
+                Ok(ApplyOutcome::Installed(new_exe)) => {
+                    this.update_state = UpdateState::Ready;
+                    this.append_log(format!(
+                        "[update] 已替换为 {tag}，重启后生效（{}）",
+                        new_exe.display()
+                    ));
+                    this.restart_for_update(cx);
+                }
+                Ok(ApplyOutcome::Staged(err)) => {
+                    this.update_state = UpdateState::PendingRestart;
+                    this.append_log(format!(
+                        "[update] 当场替换被占用（{err}），{tag} 已暂存，重启后自动安装"
+                    ));
+                    this.notify_status("更新已下载，正在重启并安装…", cx);
+                    this.restart_for_update(cx);
+                }
+                Err(err) => {
+                    this.update_state = UpdateState::InstallFailed(err.to_string());
+                    this.append_log(format!("[update] 安装失败: {err}"));
+                    this.notify_status("更新失败，详见输出面板", cx);
+                    cx.notify();
                 }
             })
             .ok();
         })
         .detach();
+    }
+
+    /// 更新完成后重启：先存缓存和会话，再拉起当前 exe 并退出自己。
+    fn restart_for_update(&mut self, cx: &mut Context<Self>) {
+        self.sync_backups();
+        let snapshot = self.session_snapshot();
+        let _ = std::fs::write(&self.session_path, snapshot);
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe).spawn();
+        }
+        cx.quit();
     }
 
     pub fn create_blank_file(&mut self) {

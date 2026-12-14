@@ -214,28 +214,145 @@ pub fn replace_current_exe(new_exe: &Path) -> Result<PathBuf, UpdateError> {
     Ok(current)
 }
 
-/// 把 `current` 改名成 `<名字>.old`，再把 `new_exe` 拷过去。
+/// 替换时遇到瞬时占用的重试次数与间隔。
 ///
-/// Windows 允许给运行中的 exe 改名，但不允许覆盖它 —— 这是原地替换的唯一办法。
-/// 拷失败会把旧文件改回去，至少还能继续用旧版本。
-/// 抽成带路径参数的函数是为了能单测（真正的 `current_exe()` 是测试进程自己，不能动）。
-pub fn swap_exe(current: &Path, new_exe: &Path) -> Result<(), UpdateError> {
-    let old = current.with_file_name(format!(
+/// Windows 上杀掉/重启瞬间、杀毒软件扫描、资源管理器取图标都可能短暂锁住 exe，
+/// 单次 rename 失败就放弃太脆——之前用户在设置页看到的
+/// 「另一个程序正在使用此文件 (os error 32)」就是这么来的。
+const SWAP_ATTEMPTS: u32 = 8;
+const SWAP_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// 这类错误通常是瞬时的，值得等一会儿再试。
+fn is_transient_io(err: &std::io::Error) -> bool {
+    matches!(
+        err.raw_os_error(),
+        // ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION / ERROR_ACCESS_DENIED
+        Some(32) | Some(33) | Some(5)
+    )
+}
+
+fn old_path_for(current: &Path) -> PathBuf {
+    current.with_file_name(format!(
         "{}.old",
         current
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "oxide.exe".to_string())
-    ));
-    let _ = std::fs::remove_file(&old);
-    std::fs::rename(current, &old)
-        .map_err(|e| UpdateError::Io(format!("把当前程序改名为 {} 失败: {e}", old.display())))?;
-    if let Err(err) = std::fs::copy(new_exe, current) {
-        // 拷失败就把自己改回去，至少还能继续用旧版本
-        let _ = std::fs::rename(&old, current);
-        return Err(UpdateError::Io(format!("写入新版本失败: {err}")));
+    ))
+}
+
+/// 把 `current` 改名成 `<名字>.old`，再把 `new_exe` 拷过去。
+///
+/// 遇到共享冲突/拒绝访问会重试几次（见 [`SWAP_ATTEMPTS`]）；拷失败会把旧文件改回去，
+/// 至少还能继续用旧版本。抽成带路径参数的函数是为了能单测
+/// （真正的 `current_exe()` 是测试进程自己，不能动）。
+pub fn swap_exe(current: &Path, new_exe: &Path) -> Result<(), UpdateError> {
+    let old = old_path_for(current);
+    let mut last_err: Option<std::io::Error> = None;
+    for attempt in 0..SWAP_ATTEMPTS {
+        if attempt > 0 {
+            std::thread::sleep(SWAP_RETRY_DELAY);
+        }
+        // .old 若已存在先删掉；删不掉（被占用）就直接尝试改名，失败会进入下一轮
+        match std::fs::remove_file(&old) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => {}
+        }
+        match std::fs::rename(current, &old) {
+            Ok(()) => {
+                if let Err(err) = std::fs::copy(new_exe, current) {
+                    // 拷失败就把旧文件改回去，至少还能继续用旧版本
+                    let _ = std::fs::remove_file(current);
+                    let _ = std::fs::rename(&old, current);
+                    return Err(UpdateError::Io(format!("写入新版本失败: {err}")));
+                }
+                return Ok(());
+            }
+            Err(err) if is_transient_io(&err) => {
+                last_err = Some(err);
+            }
+            Err(err) => {
+                return Err(UpdateError::Io(format!(
+                    "把当前程序改名为 {} 失败: {err}",
+                    old.display()
+                )));
+            }
+        }
     }
-    Ok(())
+    Err(UpdateError::Io(format!(
+        "把当前程序改名为 {} 失败: {}（程序文件被其它进程占用，常见于杀毒软件或另一个 Oxide 实例）",
+        old.display(),
+        last_err
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "未知错误".to_string())
+    )))
+}
+
+/// 暂存的新 exe 文件名（放在 `%TEMP%/oxide-update/` 下）。
+fn pending_exe_name() -> &'static str {
+    if cfg!(windows) {
+        "oxide.new.exe"
+    } else {
+        "oxide.new"
+    }
+}
+
+/// 暂存更新的目录。与下载解包用的是同一个目录，因此 `extract_binary` 的产物可以直接暂存。
+pub fn pending_dir() -> PathBuf {
+    std::env::temp_dir().join("oxide-update")
+}
+
+fn pending_marker() -> &'static str {
+    "pending.txt"
+}
+
+/// 把解包好的新 exe 标成"待下次启动安装"。
+///
+/// 用在「即时替换被占用」的兜底：当前进程退出后文件锁自然释放，
+/// 下次启动时由 [`apply_pending`] 先换文件、再拉起新版本。
+pub fn stage_pending(source: &Path, tag: &str) -> Result<PathBuf, UpdateError> {
+    stage_pending_in(&pending_dir(), source, tag)
+}
+
+fn stage_pending_in(dir: &Path, source: &Path, tag: &str) -> Result<PathBuf, UpdateError> {
+    std::fs::create_dir_all(dir).map_err(|e| UpdateError::Io(e.to_string()))?;
+    let dest = dir.join(pending_exe_name());
+    if source != dest {
+        std::fs::copy(source, &dest).map_err(|e| UpdateError::Io(e.to_string()))?;
+    }
+    std::fs::write(dir.join(pending_marker()), tag).map_err(|e| UpdateError::Io(e.to_string()))?;
+    Ok(dest)
+}
+
+/// 是否有待安装的更新。
+pub fn has_pending() -> bool {
+    let dir = pending_dir();
+    dir.join(pending_exe_name()).exists() && dir.join(pending_marker()).exists()
+}
+
+/// 安装待安装的更新（替换当前 exe），返回被替换的路径。
+///
+/// 启动流程在开窗口之前调用：此时上个进程刚退出、文件锁已释放，
+/// 换完由调用方拉起新 exe 退出自己。失败会清掉暂存，避免每次启动都卡在这里。
+pub fn apply_pending() -> Result<PathBuf, UpdateError> {
+    let current = std::env::current_exe().map_err(|e| UpdateError::Io(e.to_string()))?;
+    apply_pending_in(&pending_dir(), &current)?;
+    Ok(current)
+}
+
+fn apply_pending_in(dir: &Path, current: &Path) -> Result<(), UpdateError> {
+    let exe = dir.join(pending_exe_name());
+    let marker = dir.join(pending_marker());
+    if !exe.exists() {
+        let _ = std::fs::remove_file(&marker);
+        return Err(UpdateError::Other("没有待安装的更新".to_string()));
+    }
+    let result = swap_exe(current, &exe);
+    // 无论成败都清掉暂存：成功时文件已拷过去，失败时留着只会在下次启动再卡一次
+    let _ = std::fs::remove_file(&exe);
+    let _ = std::fs::remove_file(&marker);
+    result
 }
 
 /// 删掉上次更新留下的 `.old`（启动时调用，失败无所谓）。
@@ -401,6 +518,42 @@ mod tests {
         let old = dir.join("oxide.exe.old");
         assert!(old.exists(), "旧文件应改名成 .old 留着");
         assert_eq!(std::fs::read(&old).unwrap(), b"old-bytes");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 32/33/5 是 Windows 上典型的"被占用"错误，其余错误不该白等。
+    #[test]
+    fn transient_io_codes_are_recognised() {
+        assert!(is_transient_io(&std::io::Error::from_raw_os_error(32)));
+        assert!(is_transient_io(&std::io::Error::from_raw_os_error(33)));
+        assert!(is_transient_io(&std::io::Error::from_raw_os_error(5)));
+        assert!(!is_transient_io(&std::io::Error::from_raw_os_error(2)));
+    }
+
+    /// 暂存 → 下次启动替换：把新文件换到位并清掉暂存，不能残留导致反复安装。
+    #[test]
+    fn staged_update_is_installed_on_next_start() {
+        let dir = std::env::temp_dir().join(format!("oxide-pending-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let current = dir.join("oxide.exe");
+        let incoming = dir.join("incoming.exe");
+        std::fs::write(&current, b"old-bytes").unwrap();
+        std::fs::write(&incoming, b"new-bytes").unwrap();
+
+        let stage_dir = dir.join("update");
+        stage_pending_in(&stage_dir, &incoming, "v9.9.9").unwrap();
+        assert!(stage_dir.join(pending_exe_name()).exists());
+        assert!(stage_dir.join(pending_marker()).exists());
+
+        apply_pending_in(&stage_dir, &current).expect("应当替换成功");
+        assert_eq!(std::fs::read(&current).unwrap(), b"new-bytes");
+        assert!(
+            !stage_dir.join(pending_exe_name()).exists(),
+            "暂存的 exe 应清掉"
+        );
+        assert!(!stage_dir.join(pending_marker()).exists(), "标记应清掉");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
